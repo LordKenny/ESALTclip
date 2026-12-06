@@ -398,7 +398,7 @@
         </Grid.ColumnDefinitions>
         <StackPanel x:Name="PageHeading" VerticalAlignment="Center">
           <TextBlock x:Name="PageTitle" Text="Tableau de bord" FontSize="28" FontWeight="SemiBold"/>
-          <TextBlock x:Name="PageSubtitle" Text="Ton espace de capture, prêt pour le prochain moment." Style="{StaticResource Description}" Margin="0,4,0,0"/>
+          <TextBlock x:Name="PageSubtitle" Text="ESALT Clip 0.3.9 · Ton espace de capture." Style="{StaticResource Description}" Margin="0,4,0,0"/>
         </StackPanel>
         <Border Grid.Column="1" VerticalAlignment="Center" Background="#151B28" BorderBrush="#30384A" BorderThickness="1" CornerRadius="16" Padding="12,7" Margin="12,0,0,0">
           <StackPanel Orientation="Horizontal">

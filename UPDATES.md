@@ -1,4 +1,4 @@
-# Mises à jour — 0.3.8
+# Mises à jour — 0.3.9
 
 Recherche silencieuse au démarrage et chaque heure. Aucun téléchargement, popup, son, arrêt ou redémarrage automatique. Préférence indépendante du moteur de capture.
 
@@ -16,3 +16,6 @@ Un tag vX.Y.Z correspondant au csproj prépare une release brouillon et le ZIP a
 
 ## Tests CI isolés
 Le workflow Test portable updater compile deux ZIP de test (0.3.8 et 0.3.9) sans tag ni release. Le même code de préparation est exercé avec un transport local simulant les réponses GitHub : intégrité, taille, annulation, version, extraction et conservation de l'ancienne installation. Les tests ne lancent pas l'interface ni ne simulent une session de jeu ; ceux-ci restent des tests manuels. Les ZIP de test ne constituent pas une release publique.
+
+## Validation publique 0.3.9
+Exception explicitement autorisée : la branche dédiée release/v0.3.9 publie une seule release stable v0.3.9 après compilation réussie, pour tester le téléchargement réel depuis la version portable 0.3.8. Elle ne modifie pas main. La règle des brouillons reste applicable aux autres tags. Le workflow refuse de remplacer une release existante.
