@@ -32,6 +32,6 @@ public partial class MainWindow
         else SystemCommands.MaximizeWindow(this);
     }
 
-    // Preserve the existing asynchronous shutdown and replay cleanup.
-    private void CaptionClose_Click(object sender, RoutedEventArgs e) => Close();
+    // The title-bar close button hides the UI, not the capture engine.
+    private void CaptionClose_Click(object sender, RoutedEventArgs e) => HideToTray();
 }

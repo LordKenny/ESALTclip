@@ -59,7 +59,7 @@ public sealed partial class AudioStudioView : UserControl
 
     private readonly DispatcherTimer _timer = new()
     {
-        Interval = TimeSpan.FromMilliseconds(100)
+        Interval = TimeSpan.FromMilliseconds(33)
     };
 
     private readonly List<AudioTrack> _tracks = new();
@@ -488,6 +488,7 @@ public sealed partial class AudioStudioView : UserControl
 
         _mixSaveTimer.Tick += (_, _) => SavePreferences();
         _timer.Tick += (_, _) => UpdatePlayback();
+        _scrubTimer.Tick += (_, _) => ApplyScrubPreview();
 
         _video.MediaOpened += (_, _) =>
         {
@@ -599,6 +600,7 @@ public sealed partial class AudioStudioView : UserControl
         if (_closed || !_active) return;
         _active = false;
         _dragging = false;
+        CancelScrub();
         _timer.Stop();
         try
         {
@@ -625,6 +627,7 @@ public sealed partial class AudioStudioView : UserControl
         if (_closed) return;
         _closed = true;
         _active = false;
+        CancelScrub();
         _timer.Stop();
         _mixSaveTimer.Stop();
         _library.IsEnabled = false;
@@ -1097,6 +1100,7 @@ public sealed partial class AudioStudioView : UserControl
     {
         if (!_active || _closed || !_ready || _playing || _loading || _exporting)
             return;
+        CancelScrub();
 
         try
         {
@@ -1177,10 +1181,11 @@ public sealed partial class AudioStudioView : UserControl
     {
         if (!_ready)
             return;
+        CancelScrub();
 
         bool resume = _playing;
 
-        PausePlayback();
+        if (_playing) PausePlayback();
 
         _position = Math.Clamp(
             position, 0, _duration);
@@ -1309,6 +1314,7 @@ public sealed partial class AudioStudioView : UserControl
 
     private void ReleaseClip()
     {
+        CancelScrub();
         SavePreferences();
         _mixDirty = false;
         _ready = false;

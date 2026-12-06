@@ -121,7 +121,7 @@ public partial class MainWindow
     private void RefreshUpdateNotice()
     {
         bool show = !_updatesClosed && !_shutdownInProgress && !_closeRequested &&
-            IsActive && WindowState != WindowState.Minimized &&
+            IsVisible && IsActive && WindowState != WindowState.Minimized &&
             _availableUpdate is not null && _availableUpdate.Version != _dismissedUpdateNotice &&
             _downloadCancellation is null && _preparedUpdate is null && !SettingsPage.IsVisible;
         UpdateNotice.Visibility = show ? Visibility.Visible : Visibility.Collapsed;

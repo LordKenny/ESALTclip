@@ -33,7 +33,8 @@ internal sealed class StudioTimeline : FrameworkElement
     private Point _origin;
     private double _delta;
     private double _dragStart;
-    internal Action<double>? SeekRequested;
+    internal Action<double>? SeekRequested, ScrubPreviewRequested, ScrubFinished;
+    private readonly DrawingVisual _playheadLayer = new();
     internal Action? PauseRequested;
     internal Action<int>? PartSelected;
     internal Action<int>? SoundSelected;
@@ -51,8 +52,12 @@ internal sealed class StudioTimeline : FrameworkElement
     internal StudioTimeline()
     {
         Focusable=true; ClipToBounds=true;
+        AddVisualChild(_playheadLayer);
         SizeChanged+=(_,_)=>{if(_fit&&_duration>0)Fit();else{ClampOffsets();ExtentsChanged?.Invoke();InvalidateVisual();}};
     }
+
+    protected override int VisualChildrenCount => 1;
+    protected override Visual GetVisualChild(int index) => index == 0 ? _playheadLayer : throw new ArgumentOutOfRangeException(nameof(index));
 
     internal void SetProject(MontageEdit? edit,IEnumerable<TimelineLane> lanes,int selectedPart,int selectedSound)
     {
@@ -73,7 +78,7 @@ internal sealed class StudioTimeline : FrameworkElement
     }
     internal void SetEditable(bool enabled) { _canEdit=enabled; IsEnabled=enabled; if(!enabled)CancelDrag(); }
     internal void SetPlayhead(double value)
-    { if(Math.Abs(_position-value)<.00001)return; _position=value; InvalidateVisual(); }
+    { if(Math.Abs(_position-value)<.00001)return; _position=value; DrawPlayhead(); }
     internal void SetSelection(int part,int sound) { _selectedPart=part;_selectedSound=sound;InvalidateVisual(); }
     internal void Scroll(double x,double y) { _x=x;_y=y;ClampOffsets();InvalidateVisual(); }
     internal void Zoom(double pixels)
@@ -155,8 +160,6 @@ internal sealed class StudioTimeline : FrameworkElement
             Line(dc,Select,newX,Y(row),newX,Y(row)+Lane,2);
             Line(dc,Muted,x,Y(row)+Lane-3,newX,Y(row)+Lane-3,2);
         }
-        double px=X(_position);
-        Line(dc,Play,px,Ruler,px,h,1.5);
         dc.Pop();
         // Pinned time ruler.
         dc.DrawRectangle(HeaderBg,null,new Rect(0,0,w,Ruler));
@@ -166,15 +169,9 @@ internal sealed class StudioTimeline : FrameworkElement
             Line(dc,Muted,X(t),Ruler-6,X(t),Ruler);
             Text(dc,Clock(t),X(t)+3,3,step*_zoom-5,Muted,10);
         }
-        if(px>=Header&&px<=w)
-        {
-            dc.DrawRoundedRectangle(Play,null,new Rect(px-4,2,8,11),2,2);
-            Line(dc,Play,px,0,px,Ruler,1.2);
-        }
         dc.Pop();
         // Pinned lane labels.
         dc.DrawRectangle(HeaderBg,null,new Rect(0,0,Header,h));
-        Text(dc,Clock(_position),8,5,Header-12,Play,12);
         dc.PushClip(new RectangleGeometry(new Rect(0,Ruler,Header,h-Ruler)));
         for(int row=0;row<=_lanes.Length;row++)
         {
@@ -195,6 +192,23 @@ internal sealed class StudioTimeline : FrameworkElement
         }
         dc.Pop();
         Line(dc,GridLine,Header,0,Header,h);Line(dc,GridLine,0,Ruler,w,Ruler);
+        DrawPlayhead();
+    }
+
+    // Only the small cursor layer is updated during scrubbing and playback.
+    // The grid, labels, blocks and PCM waveforms stay in the retained base visual.
+    private void DrawPlayhead()
+    {
+        using var dc=_playheadLayer.RenderOpen();
+        double w=ActualWidth,h=ActualHeight;
+        if(w<=Header||h<=Ruler||_duration<=0)return;
+        Text(dc,Clock(_position),8,5,Header-12,Play,12);
+        double px=X(_position);
+        if(px<Header||px>w)return;
+        dc.PushClip(new RectangleGeometry(new Rect(Header,0,w-Header,h)));
+        Line(dc,Play,px,0,px,h,1.2);
+        dc.DrawRoundedRectangle(Play,null,new Rect(px-4,2,8,11),2,2);
+        dc.Pop();
     }
 
     private double TickStep()
@@ -291,7 +305,7 @@ internal sealed class StudioTimeline : FrameworkElement
                 }
             }
         }
-        if(_drag==DragMode.Seek)SeekRequested?.Invoke(t);
+        if(_drag==DragMode.Seek){SetPlayhead(t);ScrubPreviewRequested?.Invoke(t);}
         CaptureMouse();e.Handled=true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -299,7 +313,7 @@ internal sealed class StudioTimeline : FrameworkElement
         base.OnMouseMove(e);
         if(_drag==DragMode.None||!IsMouseCaptured)return;
         var p=e.GetPosition(this);
-        if(_drag==DragMode.Seek)SeekRequested?.Invoke(Time(p.X));
+        if(_drag==DragMode.Seek){double t=Time(p.X);SetPlayhead(t);ScrubPreviewRequested?.Invoke(t);}
         else
         {
             double d=(p.X-_origin.X)/_zoom;
@@ -326,12 +340,13 @@ internal sealed class StudioTimeline : FrameworkElement
         base.OnMouseLeftButtonUp(e);if(_drag==DragMode.None)return;
         var mode=_drag;int index=_dragIndex;double delta=_delta,start=_dragStart;
         _drag=DragMode.None;ReleaseMouseCapture();_delta=0;
-        if(mode==DragMode.Sound&&Math.Abs(delta)>.001)SoundMoved?.Invoke(index,start+delta);
+        if(mode==DragMode.Seek){double t=Time(e.GetPosition(this).X);SetPlayhead(t);ScrubFinished?.Invoke(t);}
+        else if(mode==DragMode.Sound&&Math.Abs(delta)>.001)SoundMoved?.Invoke(index,start+delta);
         else if((mode==DragMode.Left||mode==DragMode.Right)&&Math.Abs(delta)>=.025)PartTrimmed?.Invoke(index,mode==DragMode.Left,Math.Abs(delta));
         InvalidateVisual();e.Handled=true;
     }
     protected override void OnLostMouseCapture(MouseEventArgs e){base.OnLostMouseCapture(e);CancelDrag();}
-    private void CancelDrag(){_drag=DragMode.None;_delta=0;if(IsMouseCaptured)ReleaseMouseCapture();InvalidateVisual();}
+    private void CancelDrag(){bool seek=_drag==DragMode.Seek;_drag=DragMode.None;_delta=0;if(IsMouseCaptured)ReleaseMouseCapture();if(seek)ScrubFinished?.Invoke(_position);InvalidateVisual();}
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);if(!_canEdit)return;

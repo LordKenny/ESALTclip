@@ -65,7 +65,8 @@ public sealed partial class AudioStudioView
         _timelineHorizontal.ValueChanged+=(_,_)=>{if(!_scrollSync)_studioTimeline.Scroll(_timelineHorizontal.Value,_timelineVertical.Value);};
         _timelineVertical.ValueChanged+=(_,_)=>{if(!_scrollSync)_studioTimeline.Scroll(_timelineHorizontal.Value,_timelineVertical.Value);};
         _studioTimeline.PauseRequested=PausePlayback;
-        _studioTimeline.SeekRequested=Seek;
+        _studioTimeline.ScrubPreviewRequested=PreviewScrub;
+        _studioTimeline.ScrubFinished=FinishScrub;
         _studioTimeline.PartSelected=i=>{_selectedPart=i;_selectedSound=-1;_studioTimeline.SetSelection(i,-1);UpdateButtons();};
         _studioTimeline.SoundSelected=i=>{_selectedSound=i;_studioTimeline.SetSelection(_selectedPart,i);UpdateButtons();};
         _studioTimeline.SoundMoved=(i,start)=>{if(_edit is not null&&i<_edit.Sounds.Count&&_edit.SetSound(i,start,_edit.Sounds[i].Gain)){_selectedSound=i;Changed();}};

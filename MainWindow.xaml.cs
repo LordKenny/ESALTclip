@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitializeCaption();
+        Closed += (_, _) => DisposeTray();
         Loaded += MainWindow_Loaded;
 
         _navigationButtons =

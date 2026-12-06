@@ -169,10 +169,10 @@ public sealed partial class AudioStudioView
         Put(preview,new Border{Background=ColorBrush("#0C0D13"),ClipToBounds=true,Padding=new Thickness(5),Child=_video},1);
         var playback=new StackPanel{Margin=new Thickness(12,5,12,8)};
         _timeline.Minimum=0;_timeline.Maximum=1;_timeline.IsMoveToPointEnabled=true;
-        _timeline.PreviewMouseLeftButtonDown+=(_,_)=>_dragging=true;
-        _timeline.PreviewMouseLeftButtonUp+=(_,_)=>{_dragging=false;if(_ready&&!_loading&&!_exporting)Seek(_timeline.Value);};
-        _timeline.LostMouseCapture+=(_,_)=>_dragging=false;
-        _timeline.ValueChanged+=(_,_)=>{if(!_updatingTimeline&&!_dragging&&_ready&&!_loading&&!_exporting)Seek(_timeline.Value);};
+        _timeline.PreviewMouseLeftButtonDown+=(_,_)=>{if(_ready&&!_loading&&!_exporting){PausePlayback();_dragging=true;}};
+        _timeline.PreviewMouseLeftButtonUp+=(_,_)=>{if(_dragging){_dragging=false;FinishScrub(_timeline.Value);}};
+        _timeline.LostMouseCapture+=(_,_)=>{if(_dragging){_dragging=false;FinishScrub(_timeline.Value);}};
+        _timeline.ValueChanged+=(_,_)=>{if(!_updatingTimeline&&_ready&&!_loading&&!_exporting){if(_dragging)PreviewScrub(_timeline.Value);else Seek(_timeline.Value);}};
         playback.Children.Add(_timeline);
         var transport=new Grid{Margin=new Thickness(0,3,0,0)};
         transport.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
