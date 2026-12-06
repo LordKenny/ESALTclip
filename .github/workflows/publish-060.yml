@@ -1,0 +1,68 @@
+name: Publish ESALT Clip 0.6.0
+on:
+  push:
+    branches: ['release/v0.6.0']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v060
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.6.0'
+          $source = 'c4985b05e8931b617435f08053836bd163a39f8d'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47700826475,47700826540,47700826429)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47700826475 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.6.0') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.6.0') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Advanced Game Integration — pré-alpha
+          - Intégration CS2 Game State Integration : score, carte et mode sur Discord.
+          - Affichage du score de son équipe en premier lorsque l’identité du joueur est confirmée.
+          - Échauffement et résultat de partie ; retour au statut classique hors match.
+          - Installation volontaire depuis Paramètres > Discord ; redémarrage de CS2 nécessaire.
+          - Récepteur HTTP local authentifié, sans injection ni changement du moteur de capture.
+          - Nom Counter-Strike 2 au lieu de cs2 et amélioration des noms de jeux.
+          - Compilation Windows et tests automatisés validés, dont les tests HTTP GSI.
+          - Affichage Discord et fonctionnement dans un match réel à vérifier.
+          - Compétitif et Premier peuvent partager le même identifiant de mode ; K/D/A non inclus.
+          - FFmpeg/ffprobe requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.6.0 - Advanced Game Integration" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
