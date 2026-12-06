@@ -1,0 +1,52 @@
+name: Publish ESALT Clip 0.3.10
+on:
+  push:
+    branches: ['release/v0.3.10']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v0310
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish previously validated Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.3.10'
+          $source = '0c269c15d409a99e1bdc1ab5ab6fe8729e2a6eae'
+          $run = gh run view 47680195031 --json conclusion,headSha | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.headSha -ne $source) { throw 'Build not validated' }
+          $test = gh run view 47680195162 --json conclusion,headSha | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $test.conclusion -ne 'success' -or $test.headSha -ne $source) { throw 'Updater tests not validated' }
+          gh run download 47680195031 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.3.10') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.3.10') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          - Nouvelle barre de titre sombre intégrée au thème Obsidian.
+          - Boutons réduire, agrandir/restaurer et fermer personnalisés.
+          - Numéro de version actualisé automatiquement.
+          - Aucun changement du moteur de capture.
+          - Compilation Windows et tests automatisés de l'updater réussis. Comportement de la fenêtre à valider sur un PC réel.
+          - FFmpeg et ffprobe compatibles requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.3.10" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
