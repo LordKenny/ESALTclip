@@ -26,3 +26,47 @@ async function getRelease(){
  }catch{ /* Static verified release fallback remains available. */ }
 }
 getRelease();
+
+/* Reveal the real product gallery only when its files have been uploaded.
+   The existing site remains intact until then. */
+const screenshots=[
+ {file:'dashboard.webp',title:'Tableau de bord',description:'Tes clips, ton replay et ton profil de capture en un coup d’œil.',alt:'Tableau de bord ESALT Clip avec replay actif'},
+ {file:'library.webp',title:'Bibliothèque de clips',description:'Retrouve tes moments, regarde tes clips et ajuste le mix audio.',alt:'Bibliothèque ESALT Clip et lecture d’un clip de jeu'},
+ {file:'capture.webp',title:'Capture et replay',description:'Active le replay instantané ou gère tes enregistrements manuels.',alt:'Page Capture avec replay instantané et encodeur NVIDIA'},
+ {file:'settings.webp',title:'Tes réglages',description:'Choisis ton encodeur, ta source vidéo, les FPS et la qualité.',alt:'Paramètres vidéo et performance ESALT Clip'},
+ {file:'mixer.webp',title:'Mixeur audio',description:'Le jeu, Discord, Spotify et le micro sur des pistes séparées.',alt:'Détail du véritable mixeur audio multipiste ESALT Clip'}
+];
+const shotPath=s=>'assets/screenshots/'+s.file;
+const preloadShot=s=>new Promise(resolve=>{const img=new Image();img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=shotPath(s)});
+async function initScreenshots(){
+ const loaded=await Promise.all(screenshots.map(preloadShot));
+ if(loaded[0]){
+  const hero=q('#hero-screenshot');
+  hero.src=shotPath(screenshots[0]);hero.closest('.real-app').hidden=false;
+  q('.stage > .app').hidden=true;
+  scene.classList.add('has-real');
+  q('.scene-note').textContent='Capture réelle · Présentation 3D';
+  scene.setAttribute('aria-label','Capture réelle du tableau de bord ESALT Clip présentée en perspective interactive');
+ }
+ if(!loaded.every(Boolean))return;
+ let selected=0;
+ const tabs=Array.from(document.querySelectorAll('[data-shot]'));
+ function selectShot(index,focus=false){
+  selected=(index+screenshots.length)%screenshots.length;
+  const shot=screenshots[selected],img=q('#shot-image');
+  img.src=shotPath(shot);img.alt=shot.alt;
+  q('#shot-title').textContent=shot.title;
+  q('#shot-description').textContent=shot.description;
+  q('#shot-zoom').href=shotPath(shot);
+  q('#shot-count').textContent=String(selected+1).padStart(2,'0')+' / '+String(screenshots.length).padStart(2,'0');
+  tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(i===selected));tab.tabIndex=i===selected?0:-1});
+  q('#shot-panel').setAttribute('aria-labelledby',tabs[selected].id);
+  if(focus)tabs[selected].focus();
+ }
+ tabs.forEach((tab,i)=>{tab.addEventListener('click',()=>selectShot(i));tab.addEventListener('keydown',e=>{let next;if(e.key==='ArrowRight')next=selected+1;else if(e.key==='ArrowLeft')next=selected-1;else if(e.key==='Home')next=0;else if(e.key==='End')next=screenshots.length-1;else return;e.preventDefault();selectShot(next,true)})});
+ q('#shot-prev').addEventListener('click',()=>selectShot(selected-1));
+ q('#shot-next').addEventListener('click',()=>selectShot(selected+1));
+ selectShot(0);
+ q('#screenshots').hidden=false;q('#gallery-nav').hidden=false;
+}
+initScreenshots();
