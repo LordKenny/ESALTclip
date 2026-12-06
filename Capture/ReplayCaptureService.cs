@@ -331,12 +331,13 @@ public sealed class ReplayCaptureService
             {
                 "-y",
                 "-hide_banner",
-                "-loglevel", "warning"
+                "-loglevel", "warning",
+                "-nostats"
             })
                 args.Add(value);
 
             if (!target.Gpu)
-                foreach (string value in new[] { "-nostats", "-stats_period", "2", "-progress", "pipe:1" }) args.Add(value);
+                foreach (string value in new[] { "-stats_period", "10", "-progress", "pipe:1" }) args.Add(value);
 
             foreach (string value in target.Arguments(fps)) args.Add(value);
 
@@ -432,10 +433,26 @@ public sealed class ReplayCaptureService
             _process.BeginErrorReadLine();
             if (!target.Gpu)
             {
+                // Retain the diagnostic counters, but write one record per report
+                // instead of reopening the log for each individual counter.
+                var progress = new System.Text.StringBuilder(256);
                 _process.OutputDataReceived += (_, e) =>
                 {
-                    if (e.Data is string line && (line.StartsWith("frame=") || line.StartsWith("fps=") || line.StartsWith("dup_frames=") || line.StartsWith("drop_frames=") || line.StartsWith("speed=") || line.StartsWith("out_time=")))
-                        CaptureDiagnostics.Write("Progress: " + line);
+                    if (e.Data is not string line) return;
+                    if (line.StartsWith("progress=", StringComparison.Ordinal))
+                    {
+                        if (progress.Length > 0) CaptureDiagnostics.Write("Progress: " + progress);
+                        progress.Clear();
+                    }
+                    else if (line.StartsWith("frame=", StringComparison.Ordinal) ||
+                             line.StartsWith("fps=", StringComparison.Ordinal) ||
+                             line.StartsWith("dup_frames=", StringComparison.Ordinal) ||
+                             line.StartsWith("drop_frames=", StringComparison.Ordinal) ||
+                             line.StartsWith("speed=", StringComparison.Ordinal) ||
+                             line.StartsWith("out_time=", StringComparison.Ordinal))
+                    {
+                        progress.Append(line).Append(' ');
+                    }
                 };
                 _process.BeginOutputReadLine();
             }
@@ -730,6 +747,9 @@ public sealed class ReplayCaptureService
                 ?? throw new InvalidOperationException(
                     "Impossible d'exporter le clip.");
 
+            // Export is not real-time capture: let the game and replay encoder
+            // take precedence when the CPU is busy.
+            Helpers.BackgroundProcessPriority.TryLower(process);
             var errorTask = process.StandardError.ReadToEndAsync();
             try
             {
