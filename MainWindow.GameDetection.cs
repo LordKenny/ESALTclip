@@ -61,7 +61,9 @@ public partial class MainWindow
             if(pid<=0||pid==Environment.ProcessId)return;
             var candidate=await Task.Run(()=>GameDetector.Inspect(hwnd));
             if(epoch!=_gameEpoch||_shutdownInProgress||_closeRequested||!_settings.AutoDetectGame||_manualGame)return;
-            if(candidate is null||candidate.Pid!=pid)return;
+            IntPtr activeWindow=_replay.IsRunning && _replay.ActiveCaptureWindow!=IntPtr.Zero
+                ? _replay.ActiveCaptureWindow : GetForegroundWindow();
+            if(candidate is null||candidate.Pid!=pid||activeWindow!=hwnd)return;
             // Alt-tab into a desktop application must not replace a detected game.
             if(_detectedGame is {LikelyGame:true} && !candidate.LikelyGame && alive)return;
             if(_detectedGame!=candidate)PublishDetectedGame(candidate);

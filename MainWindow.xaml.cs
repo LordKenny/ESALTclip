@@ -505,6 +505,7 @@ public partial class MainWindow : Window
         SeparateAudioCheckBox.IsChecked =
             _settings.SeparateApplicationAudio;
         AutoDetectGameCheckBox.IsChecked = _settings.AutoDetectGame;
+        if (!_settings.AutoDetectGame) ResetGameDetection();
 
         RefreshApplications();
 

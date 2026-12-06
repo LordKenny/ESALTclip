@@ -270,9 +270,7 @@ public sealed class ReplayCaptureService
         if (_multiTrack)
         {
             bool auto = settings.AutoDetectGame;
-            string[] names = (auto
-                ? new[]{"Jeu (auto)"}.Concat(settings.TrackedApplications.Take(2))
-                : settings.TrackedApplications.Take(3)).ToArray();
+            string[] names = GameDetectionRules.TrackNames(auto,settings.TrackedApplications);
 
             _trackNames =
             [

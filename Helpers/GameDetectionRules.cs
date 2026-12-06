@@ -29,6 +29,9 @@ internal static class GameDetectionRules
             ||description.Contains("video game",StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static string[] TrackNames(bool auto,IEnumerable<string> selected) =>
+        (auto ? new[]{"Jeu (auto)"}.Concat(selected.Take(2)) : selected.Take(3)).ToArray();
+
     internal static string FilePrefix(string? name)
     {
         if(string.IsNullOrWhiteSpace(name))return "";

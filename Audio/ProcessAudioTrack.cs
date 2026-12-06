@@ -168,6 +168,8 @@ public sealed class ProcessAudioTrack
             {
                 Debug.WriteLine(
                     $"Audio {ProcessName}: {ex.Message}");
+                try { await Task.Delay(1500,token); }
+                catch (OperationCanceledException) { break; }
             }
 
             try
