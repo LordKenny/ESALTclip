@@ -9,10 +9,14 @@ public sealed class ProcessAudioTrack
     private readonly BufferedWaveProvider _buffer;
 
     public string ProcessName { get; }
+    private readonly Func<int>? _dynamicPid;
+    private readonly Func<int>? _excludedPid;
 
-    public ProcessAudioTrack(string processName)
+    public ProcessAudioTrack(string processName, Func<int>? dynamicPid = null, Func<int>? excludedPid = null)
     {
         ProcessName = processName;
+        _dynamicPid = dynamicPid;
+        _excludedPid = excludedPid;
 
         _buffer = new BufferedWaveProvider(
             WaveFormat.CreateIeeeFloatWaveFormat(48000, 2))
@@ -22,14 +26,14 @@ public sealed class ProcessAudioTrack
         };
     }
 
-    private static int FindProcess(string name)
+    private static int FindProcess(string name, int excludedPid)
     {
         var processes = Process.GetProcessesByName(name);
 
         try
         {
             var candidates = processes
-                .Where(p => !p.HasExited)
+                .Where(p => !p.HasExited && p.Id != excludedPid)
                 .ToArray();
 
             var process = candidates
@@ -106,11 +110,11 @@ public sealed class ProcessAudioTrack
         {
             try
             {
-                int pid = FindProcess(ProcessName);
+                int pid = _dynamicPid?.Invoke() ?? FindProcess(ProcessName, _excludedPid?.Invoke() ?? 0);
 
                 if (pid == 0)
                 {
-                    await Task.Delay(1000, token);
+                    await Task.Delay(_dynamicPid is null ? 1000 : 350, token);
                     continue;
                 }
 
@@ -143,9 +147,11 @@ public sealed class ProcessAudioTrack
                 try
                 {
                     while (!token.IsCancellationRequested &&
-                           !process.HasExited)
+                           !process.HasExited &&
+                           (_dynamicPid is null || _dynamicPid() == pid) &&
+                           (_excludedPid is null || _excludedPid() != pid))
                     {
-                        await Task.Delay(500, token);
+                        await Task.Delay(_dynamicPid is null ? 500 : 250, token);
                     }
                 }
                 finally
@@ -166,7 +172,7 @@ public sealed class ProcessAudioTrack
 
             try
             {
-                await Task.Delay(1000, token);
+                await Task.Delay(_dynamicPid is null ? 1000 : 250, token);
             }
             catch (OperationCanceledException)
             {

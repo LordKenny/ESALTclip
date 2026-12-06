@@ -27,6 +27,10 @@ public sealed class ReplayCaptureService
     private int _seconds;
 
     private bool _multiTrack;
+    private int _automaticGamePid;
+    internal void SetAutomaticGame(int pid) => Volatile.Write(ref _automaticGamePid, Math.Max(0,pid));
+    internal IntPtr ActiveCaptureWindow { get; private set; }
+    private int AutomaticGamePid() => Volatile.Read(ref _automaticGamePid);
 
     private readonly List<ProcessAudioTrack> _processTracks = new();
     private readonly List<Task> _processTasks = new();
@@ -232,6 +236,7 @@ public sealed class ReplayCaptureService
         int fps = Math.Clamp(settings.FPS, 30, 144);
         CaptureDiagnostics.Reset("Replay");
         var target = CaptureTargets.Resolve(settings);
+        ActiveCaptureWindow = target.Key.StartsWith("window:",StringComparison.Ordinal) ? target.Handle : IntPtr.Zero;
         CaptureDiagnostics.Write($"Source={target.Label}; HWND/HMONITOR={target.Handle.ToInt64()}; FPS={fps}; EncoderPreference={settings.Encoder}; MultiTrack={settings.SeparateApplicationAudio}");
         ActiveEncoder = await VideoEncoder.SelectAsync(settings.Encoder, fps, "native", settings.Quality, replay: true, target: target);
 
@@ -264,9 +269,10 @@ public sealed class ReplayCaptureService
 
         if (_multiTrack)
         {
-            string[] names = settings.TrackedApplications
-                .Take(3)
-                .ToArray();
+            bool auto = settings.AutoDetectGame;
+            string[] names = (auto
+                ? new[]{"Jeu (auto)"}.Concat(settings.TrackedApplications.Take(2))
+                : settings.TrackedApplications.Take(3)).ToArray();
 
             _trackNames =
             [
@@ -278,9 +284,11 @@ public sealed class ReplayCaptureService
 
             if (settings.GameAudioEnabled)
             {
-                foreach (string name in names)
+                for (int i=0;i<names.Length;i++)
                 {
-                    var track = new ProcessAudioTrack(name);
+                    var track = auto && i==0
+                        ? new ProcessAudioTrack(names[i],dynamicPid:AutomaticGamePid)
+                        : new ProcessAudioTrack(names[i],excludedPid:auto ? AutomaticGamePid : null);
 
                     _processTracks.Add(track);
 
@@ -633,9 +641,9 @@ public sealed class ReplayCaptureService
             File.Copy(source, destination);
     }
 
-    public Task<string> SaveClipAsync() => Task.Run(ExportClipAsync);
+    public Task<string> SaveClipAsync(string? gameName = null) => Task.Run(() => ExportClipAsync(gameName));
 
-    private async Task<string> ExportClipAsync()
+    private async Task<string> ExportClipAsync(string? gameName)
     {
         if (!IsRunning)
             throw new InvalidOperationException(
@@ -699,7 +707,7 @@ public sealed class ReplayCaptureService
 
             string output = Path.Combine(
                 clipsDirectory,
-                $"Replay_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");
+                $"Replay_{GameDetectionRules.FilePrefix(gameName)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");
 
             pendingOutput = output + ".partial";
             var info = new ProcessStartInfo

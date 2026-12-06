@@ -1,0 +1,38 @@
+namespace ClipForge.Helpers;
+
+internal static class GameDetectionRules
+{
+    // Exclusions are ordinary desktop tools, not an allowlist of games.
+    private static readonly HashSet<string> Ignore = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer","dwm","taskmgr","searchhost","startmenuexperiencehost","shellexperiencehost","applicationframehost",
+        "esaltclip","clipforge","discord","discordcanary","discordptb","spotify","steam","steamwebhelper",
+        "epicgameslauncher","eadesktop","ubisoftconnect","upc","battle.net","battlenet","riotclientservices","riotclientux",
+        "goggalaxy","galaxyclient","xbox","gamingservices","chrome","msedge","firefox","brave","opera","opera_gx","vivaldi",
+        "obs64","obs32","code","devenv","notepad","notepad++","windowsterminal","powershell","pwsh","cmd","systemsettings",
+        "snippingtool","winword","excel","powerpnt","teams","ms-teams","slack","vlc","mpc-hc64","calculatorapp"
+    };
+
+    internal static bool IsIgnored(string process,string path)
+    {
+        var p=path.Replace('\\','/').ToLowerInvariant();
+        return Ignore.Contains(process)||p.Contains("/windows/system32/")||p.Contains("/windows/syswow64/")
+            ||p.Contains("/windows/immersivecontrolpanel/")||p.Contains("/windows/systemapps/");
+    }
+
+    internal static bool LooksLikeGame(string path,bool coversMonitor,string description)
+    {
+        var p=path.Replace('\\','/').ToLowerInvariant();
+        return coversMonitor || p.Contains("/steamapps/common/") || p.Contains("/gog games/")
+            ||p.Contains("/epic games/") || p.Contains("/riot games/") || p.Contains("/xboxgames/")
+            ||p.Contains("/games/") || p.Contains("/jeux/") || p.Contains("/binaries/win64/")
+            ||description.Contains("video game",StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string FilePrefix(string? name)
+    {
+        if(string.IsNullOrWhiteSpace(name))return "";
+        var clean=new string(name.Trim().Select(c=>char.IsControl(c)||"<>:\"/\\|?*".Contains(c)?'_':c).Take(64).ToArray()).Trim(' ','.','_');
+        return clean.Length==0?"":clean+"_";
+    }
+}

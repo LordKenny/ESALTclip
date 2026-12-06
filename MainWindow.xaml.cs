@@ -80,6 +80,8 @@ public partial class MainWindow : Window
         ApplySettings();
         RefreshDashboard();
         _replayMonitor.Tick += ReplayMonitor_Tick;
+        UpdateReplayControls();
+        TickGameDetection();
         if (_settings.AutoStartReplay)
             await SetReplayEnabledAsync(true);
         else
@@ -124,6 +126,7 @@ public partial class MainWindow : Window
     {
         if (_shutdownInProgress || _replayBusy || _savingClip || _busy || _audioTesting) return;
         if (_closeRequested) { Close(); return; }
+        TickGameDetection();
         if (_replayExpected && (!_replay.IsRunning || _replay.HasWorkerFailure))
         {
             string reason = _replay.LastError;
@@ -146,8 +149,9 @@ public partial class MainWindow : Window
 
     private void UpdateReplayControls()
     {
-        // Observe a live replay (and deferred shutdown) only. No idle polling.
-        bool needsMonitor = !_shutdownInProgress && (_replayExpected || _closeRequested);
+        // Auto detection shares the existing one-second timer. If disabled,
+        // idle capture does not poll. No process enumeration in this tick.
+        bool needsMonitor = !_shutdownInProgress && (_replayExpected || _closeRequested || _settings.AutoDetectGame);
         if (needsMonitor && !_replayMonitor.IsEnabled) _replayMonitor.Start();
         else if (!needsMonitor && _replayMonitor.IsEnabled) _replayMonitor.Stop();
         bool running = _replay.IsRunning;
@@ -500,6 +504,7 @@ public partial class MainWindow : Window
 
         SeparateAudioCheckBox.IsChecked =
             _settings.SeparateApplicationAudio;
+        AutoDetectGameCheckBox.IsChecked = _settings.AutoDetectGame;
 
         RefreshApplications();
 
@@ -627,8 +632,14 @@ public partial class MainWindow : Window
             SeparateAudioCheckBox.IsChecked == true;
 
         var selectedApps = TrackedAppsList.SelectedItems.Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (selectedApps.Count > 3) throw new InvalidOperationException("Sélectionne trois applications maximum.");
+        bool autoGame = AutoDetectGameCheckBox.IsChecked == true;
+        if (selectedApps.Count > (autoGame ? 2 : 3))
+            throw new InvalidOperationException(autoGame ? "Jeu automatique : sélectionne deux applications supplémentaires maximum." : "Sélectionne trois applications maximum.");
+        _settings.AutoDetectGame = autoGame;
+        _settings.GameDetectionSettingsVersion = 1;
         _settings.TrackedApplications = selectedApps;
+        if (!autoGame) ResetGameDetection();
+        UpdateReplayControls();
         if (CaptureSourceComboBox.SelectedItem is CaptureTarget source) _settings.CaptureSourceKey = source.Key;
         _settings.VoiceEnabled = VoiceEnabledCheckBox.IsChecked == true;
         _settings.VoicePhrase = VoicePhraseTextBox.Text.Trim();
@@ -834,7 +845,10 @@ public partial class MainWindow : Window
                 session.GameAudioEnabled = false;
                 missing.Add("sortie audio indisponible");
             }
+            _replay.SetAutomaticGame(session.AutoDetectGame ? _detectedGame?.Pid ?? 0 : 0);
             await _replay.StartAsync(session);
+            _lastGameWindow = IntPtr.Zero;
+            TickGameDetection();
             _activeReplaySeconds = session.ReplaySeconds;
             _activeHotkey = session.Hotkey;
             _replayExpected = true;
@@ -889,7 +903,7 @@ public partial class MainWindow : Window
             SetReplayStatus("Sauvegarde du clip…", Brushes.Gold);
 
             string output =
-                await _replay.SaveClipAsync();
+                await _replay.SaveClipAsync(_settings.AutoDetectGame ? _detectedGame?.Name : null);
             PlayNotificationSound();
             if (!_shutdownInProgress && !_closeRequested && _settings.OverlayEnabled)
                 ShowClipOverlay(overlayScreen);
@@ -956,6 +970,7 @@ public partial class MainWindow : Window
 
         try
         {
+            ResetGameDetection();
             CloseClipOverlay();
             StopVoice();
             RemoveReplayHotkey();

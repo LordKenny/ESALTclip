@@ -34,11 +34,12 @@ public sealed class CaptureSettings
     public bool GameAudioEnabled { get; set; } = true;
 
     public bool SeparateApplicationAudio { get; set; } = false;
+    public bool AutoDetectGame { get; set; } = true;
+    public int GameDetectionSettingsVersion { get; set; }
 
     public List<string> TrackedApplications { get; set; } =
         new List<string>
         {
-            "cs2",
             "Discord",
             "Spotify"
         };
@@ -71,6 +72,17 @@ public static class SettingsService
                     ?? new CaptureSettings();
                 settings.Encoder = ClipForge.Capture.VideoEncoder.Normalize(settings.Encoder);
                 settings.TrackedApplications ??= [];
+                // Only migrate the original stock three-app profile. Other
+                // custom selections are preserved, in manual mode if necessary.
+                if (settings.GameDetectionSettingsVersion == 0)
+                {
+                    if (settings.TrackedApplications.Count == 3 &&
+                        settings.TrackedApplications.SequenceEqual(new[]{"cs2","Discord","Spotify"},StringComparer.OrdinalIgnoreCase))
+                        settings.TrackedApplications.RemoveAt(0);
+                    else if (settings.TrackedApplications.Count > 2)
+                        settings.AutoDetectGame = false;
+                    settings.GameDetectionSettingsVersion = 1;
+                }
                 settings.CaptureSourceKey = string.IsNullOrWhiteSpace(settings.CaptureSourceKey) ? "gpu" : settings.CaptureSourceKey;
                 settings.VoicePhrase = string.IsNullOrWhiteSpace(settings.VoicePhrase) ? "Esalt clip that" : settings.VoicePhrase;
                 settings.VoiceRecognizerId ??= "";
