@@ -137,6 +137,83 @@ internal static class PortableUpdateInstaller
         catch (Exception ex) { Debug.WriteLine(ex); }
     }
 
+    internal static void TryPruneOldVersions()
+    {
+        try { PruneOldVersions(Root, AppContext.BaseDirectory, ReleaseUpdateService.CurrentVersion); }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+    }
+
+    // Only prune older valid managed installations after the new version is active.
+    // Original portable folders, source trees, settings and clips are outside this scope.
+    internal static int PruneOldVersions(string root, string currentDirectory, Version currentVersion)
+    {
+        string versions = Path.Combine(root, "Versions");
+        string active = Path.Combine(root, "active-version.txt");
+        string current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
+        if (!Directory.Exists(root) || !Directory.Exists(versions) ||
+            IsReparse(root) || IsReparse(versions) ||
+            !string.Equals(Path.GetDirectoryName(current), versions, StringComparison.OrdinalIgnoreCase) ||
+            !ValidateDirectory(current, currentVersion)) return 0;
+        string currentName = Path.GetFileName(current);
+        if (!ManagedVersion(currentName, out var actual) || actual != currentVersion) return 0;
+
+        bool IsActive() => File.Exists(active) && !IsReparse(active) &&
+            new FileInfo(active).Length <= 128 &&
+            File.ReadAllText(active).Trim() == currentName;
+
+        if (!IsActive()) return 0;
+        var known = Inventory(current);
+        if (known is null) return 0;
+        int removed = 0;
+        foreach (string candidate in Directory.EnumerateDirectories(versions))
+        {
+            try
+            {
+                if (!IsActive()) break;
+                if (IsReparse(candidate) || !ManagedVersion(Path.GetFileName(candidate), out var version) ||
+                    version >= currentVersion || !ValidateDirectory(candidate, version)) continue;
+                var contents = Inventory(candidate);
+                if (contents is null || !contents.IsSubsetOf(known)) continue;
+                // Refuse to delete a folder with unexpected file names, reparse points,
+                // or old-only dependencies. Locked files are retried on future launches.
+                Directory.Delete(candidate, recursive: true);
+                removed++;
+            }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+        }
+        return removed;
+    }
+
+    private static bool ManagedVersion(string name, out Version version)
+    {
+        version = new Version(0, 0, 0);
+        var match = Regex.Match(name, @"^v([0-9]+\.[0-9]+\.[0-9]+)-[a-f0-9]{32}$");
+        if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var parsed) ||
+            parsed.ToString() != match.Groups[1].Value) return false;
+        version = parsed;
+        return true;
+    }
+
+    private static HashSet<string>? Inventory(string folder)
+    {
+        var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<string>();
+        pending.Push(folder);
+        while (pending.TryPop(out var dir))
+        {
+            if (IsReparse(dir)) return null;
+            foreach (var path in Directory.EnumerateFileSystemEntries(dir))
+            {
+                if (IsReparse(path)) return null;
+                if (Directory.Exists(path)) pending.Push(path);
+                else if (File.Exists(path)) entries.Add(Path.GetRelativePath(folder, path));
+                else return null;
+                if (entries.Count > 8192) return null;
+            }
+        }
+        return entries;
+    }
+
     private static bool AllowedUri(Uri uri) => uri.Scheme == "https" && uri.IsDefaultPort &&
         string.IsNullOrEmpty(uri.UserInfo) &&
         (uri.Host == "github.com" || uri.Host == "release-assets.githubusercontent.com" ||

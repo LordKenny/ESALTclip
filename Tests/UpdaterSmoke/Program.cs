@@ -84,6 +84,24 @@ try
     Require(Directory.GetDirectories(versions).Length == count &&
         !Directory.EnumerateDirectories(versions, ".staging-*").Any(), "failed and cancelled updates leave no staging folders");
     Require(File.Exists(prepared.Executable) && Hash(Path.Combine(source, "ESALTClip.dll")) == originalHash, "successful and original versions survive failures");
+
+    // Construct two older managed fixtures using real published files.
+    string old = Path.Combine(versions, "v0.3.8-" + Guid.NewGuid().ToString("N"));
+    string protectedOld = Path.Combine(versions, "v0.3.8-" + Guid.NewGuid().ToString("N"));
+    foreach (var dir in new[] { old, protectedOld })
+    {
+        Directory.CreateDirectory(dir);
+        foreach (string file in new[] { "ESALTClip.dll", "ESALTClip.exe", "ESALTClip.portable" })
+            File.Copy(Path.Combine(source, file), Path.Combine(dir, file));
+    }
+    File.WriteAllText(Path.Combine(protectedOld, "personal-data.txt"), "keep");
+    Require(PortableUpdateInstaller.PruneOldVersions(root, folder, target) == 0 &&
+        Directory.Exists(old), "no pruning before activation");
+    File.WriteAllText(Path.Combine(root, "active-version.txt"), Path.GetFileName(folder));
+    Require(PortableUpdateInstaller.PruneOldVersions(root, folder, target) == 1 &&
+        !Directory.Exists(old), "older managed version pruned after activation");
+    Require(File.Exists(Path.Combine(protectedOld, "personal-data.txt")) &&
+        File.Exists(prepared.Executable) && File.Exists(keep), "active version, original folder and unknown files protected");
 }
 finally
 {

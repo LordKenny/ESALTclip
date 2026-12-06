@@ -883,7 +883,7 @@
                         <Button x:Name="OpenUpdateButton" Content="GitHub" Style="{StaticResource SecondaryButton}" Click="OpenUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
                       </WrapPanel>
                       <ProgressBar x:Name="UpdateProgress" Height="6" Minimum="0" Maximum="100" Visibility="Collapsed" Margin="0,6,0,10"/>
-                      <TextBlock Text="Pour installer, désactive d’abord le replay et termine tes enregistrements et exports. L’ancienne version est conservée." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                      <TextBlock Text="Le replay s’arrête automatiquement à l’installation. Sauvegarde d’abord le tampon si tu veux le garder. Termine tes enregistrements et exports. Les anciennes versions gérées sont nettoyées après démarrage." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,4,0,8"/>
                       <TextBlock x:Name="UpdateNotes" TextWrapping="Wrap" Foreground="#C4B5FD" Margin="0,8,0,0"/>
                     </StackPanel>
                   </Border>
@@ -921,6 +921,20 @@
         </Grid>
       </Grid>
     </Grid>
+    <!-- In-window notification, never a native popup and never activates the window. -->
+    <Border x:Name="UpdateNotice" Grid.ColumnSpan="2" Panel.ZIndex="90" Visibility="Collapsed"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"
+            Width="345" Padding="16" Background="#1B2030" BorderBrush="#655292" BorderThickness="1" CornerRadius="12">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Text="MISE À JOUR DISPONIBLE" Style="{StaticResource Eyebrow}" Foreground="#C4B5FD"/>
+          <TextBlock x:Name="UpdateNoticeVersion" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,10"/>
+          <Button Content="Mettre à jour" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Click="UpdateNotice_Click"/>
+        </StackPanel>
+        <Button Grid.Column="1" Content="×" Style="{StaticResource SecondaryButton}" Padding="8,2" MinHeight="26" VerticalAlignment="Top" Click="DismissUpdateNotice_Click" ToolTip="Masquer cette notification" AutomationProperties.Name="Masquer cette notification"/>
+      </Grid>
+    </Border>
     <!-- One-shot visual introduction; never starts or stops capture. -->
     <Grid x:Name="StartupOverlay" Grid.ColumnSpan="2" Panel.ZIndex="100" Visibility="Collapsed" ClipToBounds="True" Focusable="False">
       <Grid.Background>

@@ -18,6 +18,7 @@ public partial class MainWindow
     private bool _updatesClosed;
     private CancellationTokenSource? _downloadCancellation;
     private PreparedUpdate? _preparedUpdate;
+    private Version? _dismissedUpdateNotice;
 
     private void InitializeUpdates()
     {
@@ -26,6 +27,9 @@ public partial class MainWindow
         AutoUpdateCheckBox.Checked += UpdatePreferenceChanged;
         AutoUpdateCheckBox.Unchecked += UpdatePreferenceChanged;
         Loaded += UpdatesLoaded;
+        Activated += (_, _) => RefreshUpdateNotice();
+        Deactivated += (_, _) => RefreshUpdateNotice();
+        StateChanged += (_, _) => RefreshUpdateNotice();
         Closed += (_, _) =>
         {
             _updatesClosed = true;
@@ -89,6 +93,7 @@ public partial class MainWindow
             DownloadUpdateButton.Visibility = release is not null && PortableUpdateInstaller.IsPackaged ? Visibility.Visible : Visibility.Collapsed;
             UpdateHomeText.Text = release is null ? "" : "Version " + release.Version;
             UpdateNotes.Text = release?.Notes ?? "";
+            RefreshUpdateNotice();
             UpdateStatus.Text = release is null
                 ? "Aucune mise à jour stable disponible."
                 : "Version " + release.Version + " disponible. " + (PortableUpdateInstaller.IsPackaged ? "Téléchargement et installation à ton initiative." : "Utilise une version portable distribuée pour installer depuis ESALT.");
@@ -107,24 +112,44 @@ public partial class MainWindow
         }
     }
 
-    private bool UpdateCaptureIdle =>
-        !_recording && !_busy && !_savingClip && !_replayBusy && !_replayExpected &&
-        !_replay.IsRunning && !_audioTesting && !_shutdownInProgress && !_closeRequested &&
+    // A buffered replay can be stopped by the normal graceful shutdown.
+    private bool UpdateCanInstall =>
+        !_recording && !_busy && !_savingClip && !_replayBusy &&
+        !_audioTesting && !_shutdownInProgress && !_closeRequested &&
         !(_audioStudioView?.BlocksSoftwareUpdate ?? false);
+
+    private void RefreshUpdateNotice()
+    {
+        bool show = !_updatesClosed && !_shutdownInProgress && !_closeRequested &&
+            IsActive && WindowState != WindowState.Minimized &&
+            _availableUpdate is not null && _availableUpdate.Version != _dismissedUpdateNotice &&
+            _downloadCancellation is null && _preparedUpdate is null && !SettingsPage.IsVisible;
+        UpdateNotice.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdateNoticeVersion.Text = "ESALT Clip " + _availableUpdate!.Version + " est disponible.";
+    }
+
+    private void DismissUpdateNotice_Click(object sender, RoutedEventArgs e)
+    {
+        _dismissedUpdateNotice = _availableUpdate?.Version;
+        RefreshUpdateNotice();
+    }
+
+    private void UpdateNotice_Click(object sender, RoutedEventArgs e)
+    {
+        ShowUpdates_Click(sender, e);
+        RefreshUpdateNotice();
+    }
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_availableUpdate is null || _updateChecking || _downloadCancellation is not null ||
             _preparedUpdate is not null || !PortableUpdateInstaller.IsPackaged) return;
-        if (!UpdateCaptureIdle)
-        {
-            UpdateStatus.Text = "Désactive le replay, termine les opérations de capture et ferme le clip dans l’éditeur avant le téléchargement.";
-            return;
-        }
+        if (_shutdownInProgress || _closeRequested) return;
         var release = _availableUpdate;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_updateLifetime.Token);
         cancellation.CancelAfter(TimeSpan.FromMinutes(15));
         _downloadCancellation = cancellation;
+        RefreshUpdateNotice();
         DownloadUpdateButton.IsEnabled = false;
         CheckUpdateButton.IsEnabled = false;
         CancelUpdateButton.Visibility = Visibility.Visible;
@@ -164,6 +189,7 @@ public partial class MainWindow
                 CheckUpdateButton.IsEnabled = _preparedUpdate is null;
                 CancelUpdateButton.Visibility = Visibility.Collapsed;
                 if (_preparedUpdate is null) UpdateProgress.Visibility = Visibility.Collapsed;
+                RefreshUpdateNotice();
             }
         }
     }
@@ -173,9 +199,9 @@ public partial class MainWindow
     private void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_preparedUpdate is null || _downloadCancellation is not null) return;
-        if (!UpdateCaptureIdle)
+        if (!UpdateCanInstall)
         {
-            UpdateStatus.Text = "Installation bloquée : désactive le replay, termine les captures et ferme le clip dans l’éditeur.";
+            UpdateStatus.Text = "Termine les enregistrements, sauvegardes et exports en cours, puis ferme le clip dans l’éditeur.";
             return;
         }
         if (!PortableUpdateInstaller.ValidatePrepared(_preparedUpdate))
@@ -190,7 +216,10 @@ public partial class MainWindow
         }
         InstallUpdateButton.IsEnabled = false;
         ((App)Application.Current).PendingUpdateLaunch = _preparedUpdate.Executable;
-        // The existing asynchronous shutdown releases all capture resources.
+        UpdateStatus.Text = "Arrêt du replay et installation…";
+        // OnClosing immediately sets the shutdown gate, unregisters the hotkey,
+        // and awaits replay.StopAsync before the next process is launched.
+        // AutoStartReplay remains unchanged.
         Close();
     }
 

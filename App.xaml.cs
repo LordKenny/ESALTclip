@@ -33,8 +33,15 @@ public partial class App : Application
         }
         var window = new MainWindow();
         MainWindow = window;
+        // Cleanup only after the new window has rendered and is marked active.
+        window.ContentRendered += OnFirstRender;
         window.Show();
-        PortableUpdateInstaller.TryActivateCurrent(rollback);
+        void OnFirstRender(object? sender, EventArgs args)
+        {
+            window.ContentRendered -= OnFirstRender;
+            PortableUpdateInstaller.TryActivateCurrent(rollback);
+            if (!rollback) _ = Task.Run(PortableUpdateInstaller.TryPruneOldVersions);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

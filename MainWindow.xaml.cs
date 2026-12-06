@@ -205,6 +205,7 @@ public partial class MainWindow : Window
         }
 
         UpdateNavigationMarker(selectedButton);
+        RefreshUpdateNotice();
         if (pageChanged) AnimatePageEntry(selectedPage);
     }
 
@@ -943,6 +944,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex);
+            // Do not launch an update if capture shutdown failed.
+            ((App)Application.Current).PendingUpdateLaunch = null;
         }
         finally
         {
