@@ -1,0 +1,67 @@
+name: Publish ESALT Clip 0.6.1
+on:
+  push:
+    branches: ['release/v0.6.1']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v061
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.6.1'
+          $source = 'ac4ad96cec61082a4386fad1bc787676e920464d'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47703856677,47703856731,47703856707)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47703856677 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.6.1') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.6.1') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Clip Compressor — pré-alpha
+          - Nouvel onglet Compresseur : clips de la bibliothèque et vidéos externes.
+          - Trois profils de qualité et tailles cibles approximatives de 10, 25 et 50 Mo.
+          - Résolution maximale configurable et plafond optionnel de 30 FPS.
+          - Progression, annulation et comparaison des tailles.
+          - Sortie MP4 H.264/AAC stéréo sans écraser les originaux ni les pistes indépendantes.
+          - Encodage CPU limité à deux threads vidéo, priorité réduite lorsque disponible.
+          - Compilation Windows et tests automatisés réussis, dont compression FFmpeg réelle sur vidéo de test.
+          - Taille cible non garantie ; performances et interface à vérifier sur un PC réel.
+          - FFmpeg/ffprobe requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.6.1 - Clip Compressor" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
