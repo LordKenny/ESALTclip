@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeCaption();
         Loaded += MainWindow_Loaded;
 
         _navigationButtons =
@@ -212,7 +213,7 @@ public partial class MainWindow : Window
     {
         ShowPage(HomePage, HomeNav,
             "Tableau de bord",
-            "Ton espace de capture, prêt pour le prochain moment.");
+            $"ESALT Clip {ClipForge.Helpers.ReleaseUpdateService.CurrentVersion} · Ton espace de capture.");
         RefreshDashboard();
     }
 

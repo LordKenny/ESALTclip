@@ -19,3 +19,6 @@ Le workflow Test portable updater compile deux ZIP de test (0.3.8 et 0.3.9) sans
 
 ## Validation publique 0.3.9
 Exception explicitement autorisée : la branche dédiée release/v0.3.9 publie une seule release stable v0.3.9 après compilation réussie, pour tester le téléchargement réel depuis la version portable 0.3.8. Elle ne modifie pas main. La règle des brouillons reste applicable aux autres tags. Le workflow refuse de remplacer une release existante.
+
+## 0.3.10 — barre de titre Obsidian
+Barre de titre WPF personnalisée avec WindowChrome, boutons système, déplacement et redimensionnement natifs, version dérivée de l'assembly. Aucun changement dans le moteur audio/vidéo ou l'updater. Vérifier manuellement le double-clic, déplacement depuis une fenêtre agrandie, bords de redimensionnement, Alt+F4, fermeture avec replay actif, écran secondaire, mise à l'échelle DPI et comportement de Snap. Les nouvelles releases restent en brouillon avant publication.
