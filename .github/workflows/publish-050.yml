@@ -1,0 +1,56 @@
+name: Publish ESALT Clip 0.5.0
+on:
+  push:
+    branches: ['release/v0.5.0']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v050
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish previously validated Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.5.0'
+          $source = '200c4b0a08dd7f5316f4afb851b0f4ce0ceb11c0'
+          foreach ($id in @(47685693481,47685693386,47685693376)) {
+            $run = gh run view $id --json conclusion,headSha | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.headSha -ne $source) { throw "Run $id not validated" }
+          }
+          gh run download 47685693481 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.5.0') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.5.0') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Obsidian Studio
+          - Refonte de la bibliothèque et de l'espace de montage.
+          - Miniatures vidéo et durées réelles, recherche de clips.
+          - Navigation compacte dans le studio, lecteur central et mixeur latéral masquable.
+          - Panneaux redimensionnables, timeline pleine largeur et zoom ajusté automatiquement.
+          - Barres de défilement sombres, nouveaux contrôles et couleurs.
+          - Moteur de capture conservé.
+          - Compilation Windows et tests automatisés du montage et de l'updater réussis.
+          - Rendu WPF, miniatures et interactions à valider sur un PC réel.
+          - FFmpeg/ffprobe compatibles avec libx264 requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.5.0 - Obsidian Studio" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
