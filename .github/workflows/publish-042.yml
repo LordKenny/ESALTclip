@@ -1,0 +1,56 @@
+name: Publish ESALT Clip 0.4.2
+on:
+  push:
+    branches: ['release/v0.4.2']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v042
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish previously validated Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.4.2'
+          $source = '21bb69eb7b6e10d16662451e1ce9a1eb2a0b05b0'
+          foreach ($id in @(47683869677,47683869668,47683869734)) {
+            $run = gh run view $id --json conclusion,headSha | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.headSha -ne $source) { throw "Run $id not validated" }
+          }
+          gh run download 47683869677 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.4.2') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.4.2') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Timeline Studio
+          - Montage intégré à la bibliothèque, sans fenêtre séparée.
+          - Règle de temps, tête de lecture, pistes vidéo et audio, formes d'onde échantillonnées depuis le PCM.
+          - Zoom, défilement, sélection, découpage et suppression de segments.
+          - Déplacement des sons importés avec aimantation, raccourcissement des bords vidéo.
+          - Raccourcis C, Suppr, Espace et Ctrl+Z ; mixeur conservé.
+          - Lecture et mixage directs, export MP4 non destructif.
+          - Compilation Windows et tests automatisés réussis. Interactions et lecture WPF à valider sur un PC réel.
+          - Un clip vidéo source ; pas encore de sauvegarde de projet.
+          - FFmpeg/ffprobe compatibles avec libx264 requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.4.2 - Timeline Studio" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
