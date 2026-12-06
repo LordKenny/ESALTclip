@@ -60,6 +60,7 @@ public partial class MainWindow : Window
 
         InitializeMotion();
         InitializeUpdates();
+        Closed += (_, _) => DisposeDiscordPresence();
         RefreshAudioDevices();
     }
 
@@ -155,6 +156,7 @@ public partial class MainWindow : Window
         if (needsMonitor && !_replayMonitor.IsEnabled) _replayMonitor.Start();
         else if (!needsMonitor && _replayMonitor.IsEnabled) _replayMonitor.Stop();
         bool running = _replay.IsRunning;
+        RefreshDiscordPresence();
         bool idle = !_replayBusy && !_savingClip && !_busy && !_shutdownInProgress && !_closeRequested && !_audioTesting;
         bool buffered = running && _replay.HasBufferedClip;
         SetButtonEnabled(ReplayButton, idle && !_recording);
@@ -510,6 +512,8 @@ public partial class MainWindow : Window
         RefreshApplications();
 
         ApplyOverlaySettings();
+        DiscordPresenceCheckBox.IsChecked = _settings.DiscordPresenceEnabled;
+        RefreshDiscordPresence();
         NotificationEnabledCheckBox.IsChecked =
             _settings.NotificationEnabled;
 
@@ -623,6 +627,8 @@ public partial class MainWindow : Window
             (SpeakerComboBox.SelectedItem as AudioDevice)?.Id;
 
         ReadOverlaySettings();
+        _settings.DiscordPresenceEnabled = DiscordPresenceCheckBox.IsChecked == true;
+        RefreshDiscordPresence();
         _settings.NotificationEnabled =
             NotificationEnabledCheckBox.IsChecked == true;
 

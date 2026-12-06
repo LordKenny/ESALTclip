@@ -1,0 +1,83 @@
+using System.Diagnostics;
+using System.Text;
+using DiscordRPC;
+
+namespace ClipForge.Helpers;
+
+// Local IPC only. No account login, secrets, or Discord user token.
+internal sealed class DiscordPresenceService : IDisposable
+{
+    // Public Discord application ID to be supplied by the project owner.
+    internal const string ApplicationId = "";
+    private DiscordRpcClient? _client;
+    private (int Pid,string Name,bool Replay)? _last;
+    private DateTime _started;
+    private DateTime _nextAttempt;
+    private bool _disposed;
+
+    private static string Limit(string name)
+    {
+        // Discord's limit is UTF-8 bytes, not UTF-16 characters.
+        var text=new StringBuilder();int bytes=0;
+        foreach(var rune in name.Trim().EnumerateRunes())
+        {
+            if(Rune.IsControl(rune))continue;
+            int len=rune.Utf8SequenceLength;
+            if(bytes+len>120)break;
+            text.Append(rune.ToString());bytes+=len;
+        }
+        return text.Length<2?"Jeu en cours":text.ToString();
+    }
+
+    internal string Update(bool enabled,DetectedGame? game,bool replay)
+    {
+        if(_disposed)return "Désactivé.";
+        if(!enabled || game is null || (!game.LikelyGame && !game.Manual))
+        {
+            Stop();
+            return !enabled?"Désactivé.":"En attente d’un jeu reconnu.";
+        }
+        if(string.IsNullOrWhiteSpace(ApplicationId))return "Identifiant de l’application Discord ESALT à configurer.";
+        try
+        {
+            var desired=(game.Pid,Limit(game.Name),replay);
+            if(_client is null)
+            {
+                if(DateTime.UtcNow<_nextAttempt)return "En attente de Discord.";
+                _nextAttempt=DateTime.UtcNow.AddSeconds(15);
+                _client=new DiscordRpcClient(ApplicationId);
+                if(!_client.Initialize()){Stop();return "Connexion Discord indisponible.";}
+            }
+            if(_last!=desired)
+            {
+                if(_last is null||_last.Value.Pid!=game.Pid)_started=DateTime.UtcNow;
+                _client.SetPresence(new RichPresence
+                {
+                    Details=desired.Item2,
+                    State=replay?"Replay instantané actif":"Session de jeu",
+                    Timestamps=new Timestamps(_started),
+                    Assets=new Assets{LargeImageKey="esalt",LargeImageText="ESALT Clip"}
+                });
+                _last=desired;
+            }
+            return "Activité préparée · Discord doit être ouvert et le partage d’activité autorisé.";
+        }
+        catch(Exception ex)
+        {
+            Debug.WriteLine("Discord Rich Presence: "+ex.Message);
+            Stop();
+            _nextAttempt=DateTime.UtcNow.AddSeconds(15);
+            return "Discord indisponible. Nouvelle tentative automatique.";
+        }
+    }
+
+    private void Stop()
+    {
+        var client=_client;_client=null;_last=null;
+        if(client is null)return;
+        try{client.ClearPresence();}catch(Exception ex){Debug.WriteLine(ex);}
+        try{client.Dispose();}catch(Exception ex){Debug.WriteLine(ex);}
+    }
+
+    public void Dispose(){if(_disposed)return;_disposed=true;Stop();}
+}

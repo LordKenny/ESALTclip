@@ -23,6 +23,7 @@ public partial class MainWindow
             game is null?"Aucun jeu détecté":game.Name+(game.Manual?" · manuel":game.LikelyGame?" · détecté":" · application candidate");
         if(HomeDetectedGame.Text!=label)HomeDetectedGame.Text=label;
         if(DetectedGameStatus.Text!=label)DetectedGameStatus.Text=label;
+        RefreshDiscordPresence();
     }
 
     private void ResetGameDetection()
