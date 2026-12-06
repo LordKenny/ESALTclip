@@ -1,13 +1,5 @@
-# ESALT Clip
+# ESALT Clip — site vitrine
 
-Application Windows de capture de jeux et de replay instantané. C# / WPF / .NET 10, FFmpeg et NAudio.
+Site statique HTML/CSS/JS, sans dépendance, 3D CSS interactive, responsive et respect du mode de réduction des animations. Aperçu de l’interface stylisé, pas une capture réelle. Téléchargement dynamique via la release stable GitHub avec repli sur la v0.3.9 vérifiée au moment de création. Le logiciel n’est pas modifié.
 
-## Développement
-
-La base Obsidian Lite 0.3.7 sera importée sur `main`. Les changements de mise à jour seront développés sur `dev/autoupdater` et validés avant publication.
-
-## Mises à jour
-
-Les versions distribuées seront publiées via GitHub Releases. La recherche doit rester silencieuse : aucune notification système, aucun téléchargement ou redémarrage sans action volontaire.
-
-Ce dépôt est en cours d'initialisation. Aucune version téléchargeable n'est publiée pour le moment.
+Publication : Settings > Pages > Deploy from a branch > gh-pages > /(root) > Save. Ouvrir index.html localement pour un aperçu. FFmpeg non fourni ; état AMD/Intel indiqué honnêtement.
