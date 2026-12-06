@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 {
     private readonly Button[] _navigationButtons;
     private AudioStudioView? _audioStudioView;
+    private Button? _currentPageNav;
     private static readonly Brush ReplayActiveBrush = CreateStatusBrush(121, 231, 190);
     private static readonly Brush ReplayTransitionBrush = CreateStatusBrush(250, 204, 117);
     private static readonly Brush ReplayIdleBrush = CreateStatusBrush(116, 127, 149);
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
         [
             HomeNav,
             ClipsNav,
+            MontageNav,
             CaptureNav,
             SettingsNav
         ];
@@ -172,8 +174,9 @@ public partial class MainWindow : Window
     {
         if (_shutdownInProgress || _closeRequested) return;
 
-        bool pageChanged = selectedPage.Visibility != Visibility.Visible;
+        bool pageChanged = selectedPage.Visibility != Visibility.Visible || !ReferenceEquals(_currentPageNav, selectedButton);
         if (!pageChanged) return;
+        _currentPageNav = selectedButton;
         if (selectedPage != ClipsPage)
             _audioStudioView?.DeactivatePage();
 
@@ -187,16 +190,19 @@ public partial class MainWindow : Window
             if (_audioStudioView is null)
             {
                 _audioStudioView = new AudioStudioView();
+                _audioStudioView.OpenMontageRequested += () => MontageNav_Click(this, new RoutedEventArgs());
+                _audioStudioView.OpenLibraryRequested += () => ClipsNav_Click(this, new RoutedEventArgs());
                 ClipsPage.Children.Add(_audioStudioView);
             }
+            _audioStudioView.SetMontageMode(ReferenceEquals(selectedButton, MontageNav));
             _audioStudioView.ActivatePage();
         }
 
-        bool studio = selectedPage == ClipsPage;
+        bool studio = ReferenceEquals(selectedButton, MontageNav);
         NavigationColumn.Width = new GridLength(studio ? 58 : 205);
         NavigationDock.Margin = studio ? new Thickness(6,16,6,10) : new Thickness(16,20,16,16);
         NavigationBrand.Visibility = NavigationLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
-        HomeNavLabel.Visibility = ClipsNavLabel.Visibility = CaptureNavLabel.Visibility = SettingsNavLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
+        HomeNavLabel.Visibility = ClipsNavLabel.Visibility = MontageNavLabel.Visibility = CaptureNavLabel.Visibility = SettingsNavLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
         foreach (var nav in _navigationButtons) nav.Padding = studio ? new Thickness(9,12,5,12) : new Thickness(12);
         WorkspaceGrid.Margin = studio ? new Thickness(12,8,12,10) : new Thickness(26,19,26,22);
         HeadingRow.Height = new GridLength(studio ? 52 : 76);
@@ -233,7 +239,12 @@ public partial class MainWindow : Window
     {
         ShowPage(ClipsPage, ClipsNav,
             "Bibliothèque",
-            "Retrouve tes moments, ajuste les pistes et exporte ton mix.");
+            "Parcours tes clips et choisis le prochain moment à monter.");
+    }
+
+    private void MontageNav_Click(object sender, RoutedEventArgs e)
+    {
+        ShowPage(ClipsPage, MontageNav, "Studio de montage", "Découpe, mixe et exporte ton clip.");
     }
 
     private void CaptureNav_Click(

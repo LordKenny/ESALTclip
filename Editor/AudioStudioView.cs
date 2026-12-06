@@ -1288,6 +1288,7 @@ public sealed partial class AudioStudioView : UserControl
         if (_closeClipButton is not null) _closeClipButton.IsEnabled = _clipPath is not null && !_loading && !_exporting && !_closed;
         if (_exportButton is not null) _exportButton.IsEnabled = canEdit && _edit is not null;
         UpdateMontageControls(canEdit);
+        UpdateWorkspaceActions();
     }
 
     private void DisposeOutput()

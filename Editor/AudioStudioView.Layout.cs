@@ -13,7 +13,15 @@ public sealed partial class AudioStudioView
 {
     private List<ClipEntry> _allClips = [];
     private readonly TextBox _searchClips = new();
-    private Grid? _workspaceTop;
+    private Grid? _workspaceTop, _studioRoot;
+    private Border? _libraryPane;
+    private GridSplitter? _libraryDivider, _timelineDivider;
+    private FrameworkElement? _timelinePane;
+    private Button? _openMontage, _backLibrary, _toggleMixer;
+    private TextBlock? _workspaceHeading, _previewBadge;
+    private bool _montageMode;
+    private double _libraryWidth=340;
+    internal event Action? OpenMontageRequested, OpenLibraryRequested;
     private Border? _mixerPane;
     private GridSplitter? _mixerDivider;
     private ColumnDefinition? _mixerColumn,_mixerDividerColumn;
@@ -68,9 +76,10 @@ public sealed partial class AudioStudioView
     private void BuildInterface()
     {
         Background=ColorBrush("#11121A");
-        var root=new Grid();
+        var root=new Grid { VerticalAlignment=VerticalAlignment.Stretch, HorizontalAlignment=HorizontalAlignment.Stretch };
+        _studioRoot=root;
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        root.RowDefinitions.Add(new(){Height=new GridLength(1.25,GridUnitType.Star),MinHeight=180});
+        root.RowDefinitions.Add(new(){Height=new GridLength(1.25,GridUnitType.Star),MinHeight=150});
         root.RowDefinitions.Add(new(){Height=new GridLength(9)});
         root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star),MinHeight=190});
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -78,8 +87,12 @@ public sealed partial class AudioStudioView
         // Export and mixer controls are always reachable, even when the mixer is hidden.
         var actions=new DockPanel{LastChildFill=true,Margin=new Thickness(0,0,0,10)};
         var right=new StackPanel{Orientation=Orientation.Horizontal};
-        var toggle=Compact("Mixeur","Afficher ou masquer le mixeur",(_,_)=>ToggleMixer());
-        right.Children.Add(toggle);
+        _backLibrary=Compact("Bibliothèque","Revenir aux clips",(_,_)=>OpenLibraryRequested?.Invoke());
+        _openMontage=Compact("Monter ce clip","Ouvrir le clip sélectionné dans Montage",(_,_)=>OpenMontageRequested?.Invoke(),true);
+        _toggleMixer=Compact("Mixeur","Afficher ou masquer le mixeur",(_,_)=>ToggleMixer());
+        right.Children.Add(_backLibrary);
+        right.Children.Add(_openMontage);
+        right.Children.Add(_toggleMixer);
         _exportButton=Compact("Exporter MP4","Exporter le montage",async(_,_)=>{
             if(_exporting||_loading||!_ready||_closed)return;
             _exportTask=ExportMontageAsync();await _exportTask;
@@ -87,8 +100,8 @@ public sealed partial class AudioStudioView
         right.Children.Add(_exportButton);
         right.Children.Add(CreateCancelButton());
         DockPanel.SetDock(right,Dock.Right);actions.Children.Add(right);
-        var heading=SmallLabel("ESPACE DE MONTAGE  /  VIDÉO & AUDIO",10);
-        actions.Children.Add(heading);Put(root,actions,0);
+        _workspaceHeading=SmallLabel("MES MOMENTS  /  BIBLIOTHÈQUE",11);
+        actions.Children.Add(_workspaceHeading);Put(root,actions,0);
 
         var top=new Grid();
         _workspaceTop=top;
@@ -139,15 +152,17 @@ public sealed partial class AudioStudioView
             }
             _loadTask=LoadClipAsync(entry.FilePath);await _loadTask;
         };
-        libraryPanel.Children.Add(_library);Put(top,StudioCard(libraryPanel),0,0);
-        Put(top,Divider(false),0,1);
+        libraryPanel.Children.Add(_library);
+        _library.MouseDoubleClick+=(_,_)=>{if(_ready&&!_loading&&!_exporting&&_clipPath is not null&&!_montageMode)OpenMontageRequested?.Invoke();};
+        _libraryPane=StudioCard(libraryPanel);Put(top,_libraryPane,0,0);
+        _libraryDivider=Divider(false);Put(top,_libraryDivider,0,1);
 
         var preview=new Grid();
         preview.RowDefinitions.Add(new(){Height=GridLength.Auto});
         preview.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         preview.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var previewHeader=new DockPanel{Margin=new Thickness(12,9,12,9)};
-        var badge=SmallLabel("APERÇU",10);DockPanel.SetDock(badge,Dock.Right);previewHeader.Children.Add(badge);
+        _previewBadge=SmallLabel("LECTURE",10);DockPanel.SetDock(_previewBadge,Dock.Right);previewHeader.Children.Add(_previewBadge);
         _title.Text="Sélectionne un clip";_title.FontSize=13;_title.FontWeight=FontWeights.Medium;
         _title.TextTrimming=TextTrimming.CharacterEllipsis;_title.Margin=new Thickness(0,0,10,0);
         previewHeader.Children.Add(_title);Put(preview,previewHeader,0);
@@ -187,22 +202,74 @@ public sealed partial class AudioStudioView
         import.Padding=new Thickness(8,5,8,5);DockPanel.SetDock(import,Dock.Bottom);mixer.Children.Add(import);
         mixer.Children.Add(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Content=CombinedTracks(),Margin=new Thickness(9,0,9,0)});
         _mixerPane=StudioCard(mixer);Put(top,_mixerPane,0,4);Put(root,top,1);
-        Put(root,Divider(true),2,0);
-        Put(root,BuildMontagePanel(),3,0);
+        _timelineDivider=Divider(true);Put(root,_timelineDivider,2);
+        _timelinePane=BuildMontagePanel();Put(root,_timelinePane,3);
         _status.Text="Sélectionne un clip.";_status.Foreground=_muted;_status.FontSize=10;
         _status.TextTrimming=TextTrimming.CharacterEllipsis;_status.Margin=new Thickness(1,6,1,1);
         _status.SetBinding(ToolTipProperty,new Binding("Text"){Source=_status});
         Put(root,_status,4);
-        // Keep a minimum viable workspace at low window heights.
-        var workspace=new ScrollViewer{Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        root.Height=460;
-        workspace.SizeChanged+=(_,_)=>root.Height=Math.Max(460,workspace.ViewportHeight);
-        Content=workspace;
+        // A finite, stretching grid is measured by the page, not by an outer ScrollViewer.
+        // Individual panels handle their own scrolling. Avoid stale ViewportHeight and fixed height.
+        Content=root;
+        ApplyWorkspaceMode();
+    }
+
+    internal void SetMontageMode(bool montage)
+    {
+        if(_montageMode==montage)return;
+        if(_playing)PausePlayback();
+        _montageMode=montage;
+        ApplyWorkspaceMode();
+        UpdateButtons();
+    }
+
+    private void ApplyWorkspaceMode()
+    {
+        if(_workspaceTop is null||_studioRoot is null||_libraryPane is null||_libraryDivider is null||
+           _timelinePane is null||_timelineDivider is null||_mixerPane is null||_mixerDivider is null||
+           _mixerColumn is null||_mixerDividerColumn is null)return;
+        var cols=_workspaceTop.ColumnDefinitions;
+        var rows=_studioRoot.RowDefinitions;
+        var showLibrary=!_montageMode;
+        if(!showLibrary&&cols[0].ActualWidth>=160)_libraryWidth=cols[0].ActualWidth;
+        _libraryPane.Visibility=_libraryDivider.Visibility=showLibrary?Visibility.Visible:Visibility.Collapsed;
+        cols[0].MinWidth=showLibrary?180:0;
+        cols[0].MaxWidth=showLibrary?520:0;
+        cols[0].Width=new GridLength(showLibrary?Math.Clamp(_libraryWidth,180,520):0);
+        cols[1].Width=new GridLength(showLibrary?9:0);
+        cols[2].MinWidth=230;
+        bool showMixer=_montageMode&&_mixerVisible;
+        _mixerPane.Visibility=_mixerDivider.Visibility=showMixer?Visibility.Visible:Visibility.Collapsed;
+        _mixerColumn.MinWidth=showMixer?205:0;
+        _mixerColumn.Width=new GridLength(showMixer?Math.Clamp(_mixerWidth,205,380):0);
+        _mixerDividerColumn.Width=new GridLength(showMixer?9:0);
+        _timelinePane.Visibility=_timelineDivider.Visibility=_montageMode?Visibility.Visible:Visibility.Collapsed;
+        rows[1].Height=new GridLength(1.25,GridUnitType.Star);
+        rows[2].Height=new GridLength(_montageMode?9:0);
+        rows[3].MinHeight=_montageMode?190:0;
+        rows[3].Height=_montageMode?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        if(_workspaceHeading is not null)_workspaceHeading.Text=_montageMode?"ESPACE DE MONTAGE  /  VIDÉO & AUDIO":"MES MOMENTS  /  BIBLIOTHÈQUE";
+        if(_previewBadge is not null)_previewBadge.Text=_montageMode?"APERÇU DU MONTAGE":_montageDirty?"APERÇU DU MONTAGE EN COURS":"LECTURE";
+        if(_backLibrary is not null)_backLibrary.Visibility=_montageMode?Visibility.Visible:Visibility.Collapsed;
+        if(_openMontage is not null)_openMontage.Visibility=_montageMode?Visibility.Collapsed:Visibility.Visible;
+        if(_toggleMixer is not null)_toggleMixer.Visibility=_montageMode?Visibility.Visible:Visibility.Collapsed;
+        if(_exportButton is not null)_exportButton.Visibility=_montageMode?Visibility.Visible:Visibility.Collapsed;
+        UpdateWorkspaceActions();
+    }
+
+    private void UpdateWorkspaceActions()
+    {
+        if(_openMontage is not null)_openMontage.IsEnabled=_ready&&!_loading&&!_exporting&&!_closed;
+        if(_workspaceHeading is not null&&_montageMode&&_clipPath is null)
+            _workspaceHeading.Text="Choisis un clip dans Bibliothèque pour commencer.";
+        else if(_workspaceHeading is not null&&_montageMode)
+            _workspaceHeading.Text="ESPACE DE MONTAGE  /  VIDÉO & AUDIO";
+        if(_previewBadge is not null)_previewBadge.Text=_montageMode?"APERÇU DU MONTAGE":_montageDirty?"APERÇU DU MONTAGE EN COURS":"LECTURE";
     }
 
     private void ToggleMixer()
     {
-        if(_mixerPane is null||_mixerColumn is null||_mixerDividerColumn is null||_mixerDivider is null)return;
+        if(!_montageMode||_mixerPane is null||_mixerColumn is null||_mixerDividerColumn is null||_mixerDivider is null)return;
         if(_mixerVisible)
         {
             _mixerWidth=Math.Max(205,_mixerColumn.ActualWidth);

@@ -496,6 +496,12 @@
                   <TextBlock x:Name="ClipsNavLabel" Text="Bibliothèque" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
+              <Button x:Name="MontageNav" ToolTip="Montage" AutomationProperties.Name="Montage" Style="{StaticResource NavButton}" Click="MontageNav_Click">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE8C6;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                  <TextBlock x:Name="MontageNavLabel" Text="Montage" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <Button x:Name="CaptureNav" ToolTip="Capture" AutomationProperties.Name="Capture" Style="{StaticResource NavButton}" Click="CaptureNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
