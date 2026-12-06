@@ -1,0 +1,72 @@
+name: Publish ESALT Clip 0.6.3
+on:
+  push:
+    branches: ['release/v0.6.3']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v063
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.6.3'
+          $source = '35c0a3bc2f76489b6fa3a4b72405ae124b8bcd10'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47706632994,47706633018,47706632925)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47706632994 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          gh run download 47706632994 -n ESALTClip-Setup-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Setup artifact download failed' }
+          $setup = 'package/ESALTClip-Setup-win-x64.exe'
+          $setupChecksum = "$setup.sha256"
+          $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $setupChecksum -Raw).Trim() -cne "$setupHash  ESALTClip-Setup-win-x64.exe") { throw 'Setup checksum mismatch' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.6.3') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.6.3') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Windows Installer — pré-alpha
+          - Installateur Windows x64 avec runtime .NET intégré.
+          - Options facultatives : raccourci bureau et lancement à l’ouverture de session Windows.
+          - Raccourci menu Démarrer et désinstallation Windows.
+          - Installation par utilisateur sans droits administrateur.
+          - Magasin de mises à jour distinct pour la version installée ; conservation du ZIP portable, des clips et des paramètres.
+          - Tests automatisés Windows réussis : installation, raccourcis, réinstallation, désinstallation et isolation des mises à jour.
+          - Démarrage réel de session, capture et mise à jour en conditions réelles à vérifier.
+          - FFmpeg/ffprobe requis, non inclus ; installateur non signé.
+          '@
+          gh release create $tag $zip $checksum $setup $setupChecksum --target $source --draft --title "ESALT Clip 0.6.3 - Windows Installer" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
