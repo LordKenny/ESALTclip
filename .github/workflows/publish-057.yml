@@ -1,0 +1,69 @@
+name: Publish ESALT Clip 0.5.7
+on:
+  push:
+    branches: ['release/v0.5.7']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v057
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.5.7'
+          $source = 'b37361796b001f04d003b2bc0fbea188dc0016e4'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47697883187,47697883222,47697883223)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47697883187 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.5.7') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.5.7') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Smart Game Detection — pré-alpha
+          - Détection locale du jeu ou de l’application candidate, sans catalogue obligatoire ni injection.
+          - Affichage du jeu détecté dans le tableau de bord.
+          - Piste audio automatique pour le jeu, avec deux applications supplémentaires et le microphone en mode multipiste.
+          - Changement du processus audio sans redémarrage du moteur vidéo.
+          - Nom du jeu ajouté aux nouveaux clips replay.
+          - Sélection manuelle de secours pour les jeux atypiques.
+          - Migration du profil stock CS2/Discord/Spotify ; profils personnalisés à trois pistes conservés en manuel.
+          - Compilation Windows, tests du montage, des règles de détection et de l’updater requis avant publication.
+          - Reconnaissance universelle non garantie. Transition audio, continuité du replay et performances à tester sur Windows réel.
+          - La source vidéo configurée et l’enregistrement manuel restent inchangés.
+          - FFmpeg/ffprobe requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.5.7 - Smart Game Detection" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
