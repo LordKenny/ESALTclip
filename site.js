@@ -9,7 +9,7 @@ let frame=0, rx=0,ry=0;
 function render(){scene.style.setProperty('--rx',rx+'deg');scene.style.setProperty('--ry',ry+'deg');frame=0}
 scene.addEventListener('pointermove',e=>{if(motion.matches||!pointer.matches||e.pointerType!=='mouse')return;const r=scene.getBoundingClientRect();rx=(-(e.clientY-r.top)/r.height+.5)*12;ry=((e.clientX-r.left)/r.width-.5)*16;if(!frame)frame=requestAnimationFrame(render)});
 scene.addEventListener('pointerleave',()=>{rx=ry=0;if(!frame)frame=requestAnimationFrame(render)});
-const wave=q('[data-wave]');for(let i=0;i<36;i++){const bar=document.createElement('i');bar.style.setProperty('--h',(18+Math.abs(Math.sin(i*1.73)*Math.cos(i*.47))*82)+'%');wave.append(bar)}
+const wave=q('[data-wave]');for(let i=0;i<36;i++){const bar=document.createElement('i');bar.style.setProperty('--h',(18+Math.abs(Math.sin(i*1.73)*Math.cos(i*.47))*82)+'%');wave?.append(bar)}
 async function getRelease(){
  try{
   const response=await fetch('https://api.github.com/repos/LordKenny/ESALTclip/releases/latest',{headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(8000)});
@@ -27,8 +27,7 @@ async function getRelease(){
 }
 getRelease();
 
-/* Reveal the real product gallery only when its files have been uploaded.
-   The existing site remains intact until then. */
+/* Screenshots are rendered directly in HTML; JS only switches gallery tabs. */
 const screenshots=[
  {file:'dashboard.webp',title:'Tableau de bord',description:'Tes clips, ton replay et ton profil de capture en un coup d’œil.',alt:'Tableau de bord ESALT Clip avec replay actif'},
  {file:'library.webp',title:'Bibliothèque de clips',description:'Retrouve tes moments, regarde tes clips et ajuste le mix audio.',alt:'Bibliothèque ESALT Clip et lecture d’un clip de jeu'},
@@ -37,18 +36,7 @@ const screenshots=[
  {file:'mixer.webp',title:'Mixeur audio',description:'Le jeu, Discord, Spotify et le micro sur des pistes séparées.',alt:'Détail du véritable mixeur audio multipiste ESALT Clip'}
 ];
 const shotPath=s=>'assets/screenshots/'+s.file;
-const preloadShot=s=>new Promise(resolve=>{const img=new Image();img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=shotPath(s)});
-async function initScreenshots(){
- const loaded=await Promise.all(screenshots.map(preloadShot));
- if(loaded[0]){
-  const hero=q('#hero-screenshot');
-  hero.src=shotPath(screenshots[0]);hero.closest('.real-app').hidden=false;
-  q('.stage > .app').hidden=true;
-  scene.classList.add('has-real');
-  q('.scene-note').textContent='Capture réelle · Présentation 3D';
-  scene.setAttribute('aria-label','Capture réelle du tableau de bord ESALT Clip présentée en perspective interactive');
- }
- if(!loaded.every(Boolean))return;
+function initScreenshots(){
  let selected=0;
  const tabs=Array.from(document.querySelectorAll('[data-shot]'));
  function selectShot(index,focus=false){
