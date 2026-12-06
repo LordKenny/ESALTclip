@@ -958,7 +958,7 @@
                 </StackPanel>
               </ScrollViewer>
             </TabItem>
-            <TabItem Header="Diagnostic">
+            <TabItem x:Name="DiagnosticsTab" Header="Diagnostic">
               <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,8,8">
                   <Border Style="{StaticResource Card}">
@@ -967,6 +967,44 @@
                       <TextBlock Text="Consulte les informations de capture FFmpeg existantes. Le journal peut contenir des chemins et titres de fenêtres : vérifie-le avant de le partager." Style="{StaticResource Description}" Margin="0,6,0,14" TextWrapping="Wrap"/>
                       <Button Content="Ouvrir le dossier des diagnostics" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OpenDiagnostics_Click"/>
                       <TextBlock x:Name="DiagnosticsStatusText" Style="{StaticResource Description}" Margin="0,10,0,0"/>
+                    </StackPanel>
+                  </Border>
+                  <Border x:Name="DeveloperAccessCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                    <StackPanel>
+                      <TextBlock Text="ACCÈS AVANCÉ" Style="{StaticResource Eyebrow}"/>
+                      <TextBlock Text="Code d’accès" FontSize="18" FontWeight="SemiBold" Margin="0,7,0,8"/>
+                      <TextBlock Text="Accès local aux outils de test." Style="{StaticResource Description}" Margin="0,0,0,12"/>
+                      <WrapPanel>
+                        <PasswordBox x:Name="DeveloperCodeBox" MaxLength="4" Width="140" Height="36" Padding="10,7" Background="#101520" Foreground="#E9EDF7" BorderBrush="#30384A" KeyDown="DeveloperCodeBox_KeyDown" AutomationProperties.Name="Code d’accès avancé" Margin="0,0,10,8"/>
+                        <Button Content="Déverrouiller" Style="{StaticResource SecondaryButton}" Click="UnlockDeveloper_Click" Margin="0,0,0,8"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="DeveloperAccessStatus" Style="{StaticResource Description}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="DeveloperTab" Header="Développeur" Visibility="Collapsed" IsEnabled="False">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,8,8">
+                  <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                      <TextBlock Text="ESALT / DEV TOOLS" Style="{StaticResource Eyebrow}"/>
+                      <TextBlock Text="Outils de développement" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5"/>
+                      <TextBlock Text="Espace de test local, actif pour cette session seulement." Style="{StaticResource Description}" Margin="0,0,0,18"/>
+                      <Border Background="#101520" BorderBrush="#30384A" BorderThickness="1" CornerRadius="10" Padding="16">
+                        <StackPanel>
+                          <TextBlock Text="Aperçu capturable de l’overlay" FontSize="17" FontWeight="SemiBold"/>
+                          <TextBlock Text="Affiche le vrai design pendant 15 secondes, à la position choisie dans Notifications. Aucun clip n’est créé. Cet aperçu peut apparaître dans les captures et les clips : utilise-le pour tes tests ou présentations." Style="{StaticResource Description}" Margin="0,8,0,14" TextWrapping="Wrap"/>
+                          <WrapPanel>
+                            <Button Content="Afficher l’overlay" Style="{StaticResource PrimaryButton}" Click="ShowDeveloperOverlay_Click" Margin="0,0,8,8"/>
+                            <Button Content="Masquer l’aperçu" Style="{StaticResource SecondaryButton}" Click="HideDeveloperOverlay_Click" Margin="0,0,8,8"/>
+                          </WrapPanel>
+                          <TextBlock x:Name="DeveloperOverlayStatus" Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="L’overlay normal conserve son exclusion de capture habituelle. Le mode développeur ne modifie aucun réglage de capture ni le tampon du replay." Style="{StaticResource Description}" Margin="0,14,0,14"/>
+                      <Button Content="Verrouiller le mode développeur" Style="{StaticResource SecondaryButton}" Click="LockDeveloper_Click" HorizontalAlignment="Left"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>

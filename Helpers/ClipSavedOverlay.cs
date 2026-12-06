@@ -16,6 +16,7 @@ internal sealed class ClipSavedOverlay : Window
     private readonly Forms.Screen? _screen;
     private readonly string _corner;
     private readonly bool _animate;
+    private readonly bool _capturablePreview;
     private readonly int _seconds;
     private readonly Border _surface;
     private readonly ScaleTransform _progressScale = new(1,1);
@@ -54,9 +55,10 @@ internal sealed class ClipSavedOverlay : Window
         b.Freeze(); return b;
     }
 
-    internal ClipSavedOverlay(Forms.Screen? screen,string corner,int seconds,bool animate,bool preview)
+    internal ClipSavedOverlay(Forms.Screen? screen,string corner,int seconds,bool animate,bool preview,bool capturablePreview=false)
     {
-        _screen=screen; _corner=corner; _seconds=Math.Clamp(seconds,1,8);
+        _capturablePreview=preview && capturablePreview;
+        _screen=screen; _corner=corner; _seconds=Math.Clamp(seconds,1,_capturablePreview?15:8);
         _animate=animate && SystemParameters.ClientAreaAnimation;
         Width=308; Height=94; ResizeMode=ResizeMode.NoResize; WindowStyle=WindowStyle.None;
         AllowsTransparency=true; Background=Brushes.Transparent; ShowActivated=false;
@@ -75,8 +77,8 @@ internal sealed class ClipSavedOverlay : Window
         line.Children.Add(mark);
         var labels=new StackPanel{Margin=new Thickness(10,0,6,0),VerticalAlignment=VerticalAlignment.Center};
         labels.Children.Add(new TextBlock{Text="ESALT CLIP  /  REPLAY",FontSize=9,FontWeight=FontWeights.SemiBold,Foreground=B("#C4B5FD"),Margin=new Thickness(0,0,0,4)});
-        labels.Children.Add(new TextBlock{Text=preview?"Aperçu de l’overlay":"Clip enregistré",FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=B("#F5F2FF"),TextTrimming=TextTrimming.CharacterEllipsis});
-        labels.Children.Add(new TextBlock{Text=preview?"Aucun clip créé":"Disponible dans Bibliothèque",FontSize=10.5,Foreground=B("#B7B7C7"),Margin=new Thickness(0,3,0,0)});
+        labels.Children.Add(new TextBlock{Text=preview&&!_capturablePreview?"Aperçu de l’overlay":"Clip enregistré",FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=B("#F5F2FF"),TextTrimming=TextTrimming.CharacterEllipsis});
+        labels.Children.Add(new TextBlock{Text=preview&&!_capturablePreview?"Aucun clip créé":"Disponible dans Bibliothèque",FontSize=10.5,Foreground=B("#B7B7C7"),Margin=new Thickness(0,3,0,0)});
         Grid.SetColumn(labels,1);line.Children.Add(labels);
         var check=new TextBlock{Text="\uE73E",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=20,Foreground=B("#79E7BE"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
         Grid.SetColumn(check,2);line.Children.Add(check);
@@ -105,7 +107,7 @@ internal sealed class ClipSavedOverlay : Window
         // Best effort: Windows/driver/capture backend decide whether this succeeds.
         try
         {
-            if(OperatingSystem.IsWindowsVersionAtLeast(10,0,19041)&&!SetWindowDisplayAffinity(hwnd,WdaExcludeFromCapture))
+            if(!_capturablePreview && OperatingSystem.IsWindowsVersionAtLeast(10,0,19041)&&!SetWindowDisplayAffinity(hwnd,WdaExcludeFromCapture))
                 Debug.WriteLine("ESALT overlay capture exclusion unavailable: "+Marshal.GetLastWin32Error());
         }
         catch(Exception ex){Debug.WriteLine(ex);}

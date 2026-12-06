@@ -10,6 +10,7 @@ namespace ClipForge;
 public partial class MainWindow
 {
     private ClipSavedOverlay? _clipSavedOverlay;
+    private bool _developerPreviewActive;
 
     private void ApplyOverlaySettings()
     {
@@ -63,23 +64,33 @@ public partial class MainWindow
     private void ShowClipOverlay(Forms.Screen? screen) =>
         ShowClipOverlayCore(screen, _settings.OverlayCorner, _settings.OverlaySeconds, _settings.OverlayAnimations, preview: false);
 
-    private void ShowClipOverlayCore(Forms.Screen? screen, string corner, int seconds, bool animate, bool preview)
+    private void ShowClipOverlayCore(Forms.Screen? screen, string corner, int seconds, bool animate, bool preview, bool capturablePreview = false)
     {
         if (_shutdownInProgress || _closeRequested) return;
+        if (capturablePreview && (!preview || !_developerUnlocked)) return;
         try
         {
             CloseClipOverlay();
-            var overlay = new ClipSavedOverlay(screen, corner, seconds, animate, preview);
+            var overlay = new ClipSavedOverlay(screen, corner, seconds, animate, preview, capturablePreview);
             _clipSavedOverlay = overlay;
-            overlay.Closed += (_, _) => { if (ReferenceEquals(_clipSavedOverlay, overlay)) _clipSavedOverlay = null; };
+            _developerPreviewActive = capturablePreview;
+            overlay.Closed += (_, _) =>
+            {
+                if (!ReferenceEquals(_clipSavedOverlay, overlay)) return;
+                _clipSavedOverlay = null;
+                _developerPreviewActive = false;
+                if (capturablePreview) DeveloperOverlayStatus.Text = "Aperçu terminé.";
+            };
             overlay.ShowNotification();
+            if (capturablePreview && _developerPreviewActive) DeveloperOverlayStatus.Text = "Aperçu capturable affiché pendant 15 secondes.";
         }
         catch (Exception ex)
         {
             // Notification failures must never turn a saved replay into an error.
             Debug.WriteLine(ex);
             CloseClipOverlay();
-            if (preview) ClipOverlayStatus.Text = "Overlay indisponible : " + ex.Message;
+            if (capturablePreview) DeveloperOverlayStatus.Text = "Overlay indisponible : " + ex.Message;
+            else if (preview) ClipOverlayStatus.Text = "Overlay indisponible : " + ex.Message;
         }
     }
 
@@ -87,6 +98,8 @@ public partial class MainWindow
     {
         var overlay = _clipSavedOverlay;
         _clipSavedOverlay = null;
+        if (_developerPreviewActive) DeveloperOverlayStatus.Text = "Aperçu terminé.";
+        _developerPreviewActive = false;
         if (overlay is not null)
         {
             try { overlay.Close(); }
