@@ -294,7 +294,7 @@ public sealed partial class AudioStudioView : UserControl
         <Setter Property="Foreground" Value="#E9EDF7"/>
         <Setter Property="ToolTip" Value="{Binding DisplayName}"/>
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Padding" Value="10,12"/>
+        <Setter Property="Padding" Value="6"/>
         <Setter Property="Margin" Value="0,2"/>
         <Setter Property="HorizontalContentAlignment"
                 Value="Stretch"/>
@@ -329,7 +329,7 @@ public sealed partial class AudioStudioView : UserControl
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="ItemBorder"
                                     Property="Background"
-                                    Value="#403366"/>
+                                    Value="#342A50"/>
                         </Trigger>
 
                     </ControlTemplate.Triggers>
@@ -573,303 +573,6 @@ public sealed partial class AudioStudioView : UserControl
         return button;
     }
 
-    private void BuildInterface()
-    {
-        var root = new Grid
-        {
-            Margin = new Thickness(0)
-        };
-
-        root.ColumnDefinitions.Add(
-            new ColumnDefinition
-            {
-                Width = new GridLength(0.9, GridUnitType.Star),
-                MinWidth = 185,
-                MaxWidth = 270
-            });
-
-        root.ColumnDefinitions.Add(
-            new ColumnDefinition
-            {
-                Width = new GridLength(2, GridUnitType.Star)
-            });
-
-        var sidebar = new DockPanel
-        {
-            Background = Brushes.Transparent,
-            LastChildFill = true
-        };
-
-        var header = new StackPanel
-        {
-            Margin = new Thickness(15)
-        };
-
-        header.Children.Add(new TextBlock
-        {
-            Text = "Tous les clips",
-            FontSize = 20,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 4)
-        });
-
-        _libraryCount.Text = "0 clip";
-        _libraryCount.Foreground = _muted;
-        _libraryCount.FontSize = 11;
-        _libraryCount.Margin = new Thickness(0, 0, 0, 14);
-        header.Children.Add(_libraryCount);
-        var refresh = MakeButton("Actualiser la liste", (_, _) => RefreshLibrary());
-        refresh.Background = ColorBrush("#252D3E");
-        refresh.Margin = new Thickness(0);
-        header.Children.Add(refresh);
-
-        DockPanel.SetDock(header, Dock.Top);
-        sidebar.Children.Add(header);
-
-        _library.Background = _panel;
-        _library.Foreground = Brushes.White;
-        _library.BorderThickness = new Thickness(0);
-        _library.Margin = new Thickness(8);
-        _library.ItemTemplate = (DataTemplate)Resources["ClipRowTemplate"];
-
-        _library.SelectionChanged += async (_, _) =>
-        {
-            if (!_active || _loading || _exporting || _refreshingLibrary || _closed)
-                return;
-
-            if (_library.SelectedItem is ClipEntry entry)
-            {
-                if (!ConfirmDiscard())
-                {
-                    _refreshingLibrary = true;
-                    try { _library.SelectedItem = (_library.ItemsSource as IEnumerable<ClipEntry>)?.FirstOrDefault(c => c.FilePath == _clipPath); }
-                    finally { _refreshingLibrary = false; }
-                    return;
-                }
-                _loadTask = LoadClipAsync(entry.FilePath);
-                await _loadTask;
-            }
-        };
-
-        sidebar.Children.Add(_library);
-        root.Children.Add(new Border
-        {
-            Background = _panel,
-            BorderBrush = ColorBrush("#252D3E"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Margin = new Thickness(0, 0, 14, 0),
-            Child = sidebar
-        });
-
-        var main = new Grid();
-
-        main.RowDefinitions.Add(
-            new RowDefinition { Height = GridLength.Auto });
-
-        main.RowDefinitions.Add(
-            new RowDefinition
-            {
-                Height = new GridLength(3, GridUnitType.Star),
-                MinHeight = 85
-            });
-
-        main.RowDefinitions.Add(
-            new RowDefinition { Height = GridLength.Auto });
-
-        main.RowDefinitions.Add(
-            new RowDefinition
-            {
-                Height = new GridLength(2, GridUnitType.Star),
-                MinHeight = 132
-            });
-
-        main.RowDefinitions.Add(
-            new RowDefinition { Height = GridLength.Auto });
-
-        _title.Text = "Sélectionne un moment";
-        _title.FontSize = 18;
-        _title.FontWeight = FontWeights.SemiBold;
-        _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        _title.Margin = new Thickness(0, 0, 0, 15);
-
-        var previewHeader = new StackPanel();
-        previewHeader.Children.Add(new TextBlock
-        {
-            Text = "02   /   STUDIO DE CLIPS",
-            FontSize = 11,
-            Foreground = ColorBrush("#A99BCF"),
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 5)
-        });
-        previewHeader.Children.Add(_title);
-        main.Children.Add(previewHeader);
-
-        var videoBorder = new Border
-        {
-            Background = ColorBrush("#080A10"),
-            BorderBrush = ColorBrush("#30384A"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(4),
-            ClipToBounds = true,
-            Child = _video
-        };
-
-        Grid.SetRow(videoBorder, 1);
-        main.Children.Add(videoBorder);
-
-        var playback = new StackPanel
-        {
-            Margin = new Thickness(0, 12, 0, 12)
-        };
-
-        _timeline.Minimum = 0;
-        _timeline.Maximum = 1;
-        _timeline.IsMoveToPointEnabled = true;
-
-        _timeline.PreviewMouseLeftButtonDown += (_, _) =>
-        {
-            _dragging = true;
-        };
-
-        _timeline.PreviewMouseLeftButtonUp += (_, _) =>
-        {
-            _dragging = false;
-
-            if (_ready)
-                Seek(_timeline.Value);
-        };
-
-        _timeline.ValueChanged += (_, _) =>
-        {
-            if (!_updatingTimeline && !_dragging && _ready)
-                Seek(_timeline.Value);
-        };
-
-        playback.Children.Add(_timeline);
-
-        var buttons = new WrapPanel
-        {
-            Margin = new Thickness(0, 8, 0, 0)
-        };
-
-        ConfigureButton(_play, "Lire", (_, _) =>
-            PlayPlayback());
-
-        ConfigureButton(_pause, "Pause", (_, _) =>
-            PausePlayback());
-
-        ConfigureButton(_stop, "Arrêter", (_, _) =>
-        {
-            PausePlayback();
-            Seek(0);
-        });
-
-        _pause.Background = ColorBrush("#252D3E");
-        _stop.Background = ColorBrush("#252D3E");
-        buttons.Children.Add(_play);
-        buttons.Children.Add(_pause);
-        buttons.Children.Add(_stop);
-        _closeClipButton = MakeButton("Fermer le clip", (_, _) =>
-        {
-            if (_loading || _exporting || _closed || !ConfirmDiscard()) return;
-            ReleaseClip();
-            _library.SelectedItem = null;
-            _status.Text = "Lecteur libéré. Sélectionne un clip.";
-        });
-        _closeClipButton.Background = ColorBrush("#252D3E");
-        buttons.Children.Add(_closeClipButton);
-
-        _time.VerticalAlignment =
-            VerticalAlignment.Center;
-
-        _time.Margin = new Thickness(12, 0, 0, 8);
-
-        buttons.Children.Add(_time);
-        playback.Children.Add(buttons);
-        playback.Children.Add(BuildMontagePanel());
-
-        Grid.SetRow(playback, 2);
-        main.Children.Add(playback);
-
-        var mixer = new DockPanel
-        {
-            Background = _panel
-        };
-
-        var mixerHeader = new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(12)
-        };
-
-        mixerHeader.Children.Add(new TextBlock
-        {
-            Text = "03   /   MIXEUR AUDIO",
-            FontWeight = FontWeights.Bold,
-            Foreground = ColorBrush("#C4B5FD"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 20, 0)
-        });
-
-        var reset = MakeButton("Réinitialiser", (_, _) => ResetMix());
-        reset.Background = ColorBrush("#252D3E");
-        mixerHeader.Children.Add(reset);
-
-        _exportButton = MakeButton("Exporter MP4", async (_, _) =>
-        {
-            if (_exporting || !_ready || _closed) return;
-            _exportTask = ExportMontageAsync();
-            await _exportTask;
-        });
-        mixerHeader.Children.Add(_exportButton);
-        mixerHeader.Children.Add(CreateImportButton());
-        mixerHeader.Children.Add(CreateCancelButton());
-        DockPanel.SetDock(mixerHeader, Dock.Top);
-        mixer.Children.Add(mixerHeader);
-
-        var scroll = new ScrollViewer
-        {
-            VerticalScrollBarVisibility =
-                ScrollBarVisibility.Auto,
-            Content = CombinedTracks(),
-            Margin = new Thickness(12, 0, 12, 12)
-        };
-
-        mixer.Children.Add(scroll);
-
-        var mixerCard = new Border
-        {
-            Background = _panel,
-            BorderBrush = ColorBrush("#252D3E"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Child = mixer
-        };
-        mixer.Background = Brushes.Transparent;
-        Grid.SetRow(mixerCard, 3);
-        main.Children.Add(mixerCard);
-
-        _status.Text = "Sélectionne un clip.";
-        _status.Foreground = _muted;
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(0, 12, 0, 0);
-
-        Grid.SetRow(_status, 4);
-        main.Children.Add(_status);
-
-        // Preserve the preview and mixer on small windows; the editor can scroll vertically.
-        var workspace = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = main };
-        main.Height = 650;
-        workspace.SizeChanged += (_, _) => main.Height = Math.Max(650, workspace.ActualHeight);
-        Grid.SetColumn(workspace, 1);
-        root.Children.Add(workspace);
-
-        Content = root;
-    }
-
     private void ConfigureButton(
         Button button,
         string text,
@@ -964,6 +667,8 @@ public sealed partial class AudioStudioView : UserControl
                     $"{f.LastWriteTime:dd/MM HH:mm} · {f.Length / (1024d * 1024):0.0} Mo",
                     f.Name.StartsWith("Replay_", StringComparison.OrdinalIgnoreCase) ? "REPLAY" : "VIDÉO"))
                 .ToList();
+            _allClips=entries;
+            entries=FilterClips(entries);
             // Preserve item containers, scroll position and selection if nothing changed.
             if (_library.ItemsSource is not IEnumerable<ClipEntry> previous || !previous.SequenceEqual(entries))
             {
@@ -1296,144 +1001,20 @@ public sealed partial class AudioStudioView : UserControl
 
     private void BuildTrackControls()
     {
-        _buildingTracks = true;
-
+        _buildingTracks=true;
         try
         {
             _trackPanel.Children.Clear();
-
-            foreach (var track in _tracks)
+            int index=0;
+            foreach(var track in _tracks)
             {
-                var row = new Grid
-                {
-                    Margin = new Thickness(0, 0, 0, 12)
-                };
-
-                row.ColumnDefinitions.Add(
-                    new ColumnDefinition
-                    {
-                        Width = new GridLength(112)
-                    });
-
-                row.ColumnDefinitions.Add(
-                    new ColumnDefinition
-                    {
-                        Width = new GridLength(
-                            1, GridUnitType.Star)
-                    });
-
-                row.ColumnDefinitions.Add(
-                    new ColumnDefinition
-                    {
-                        Width = new GridLength(48)
-                    });
-
-                row.ColumnDefinitions.Add(
-                    new ColumnDefinition
-                    {
-                        Width = new GridLength(86)
-                    });
-
-                var name = new TextBlock
-                {
-                    Text = track.Name,
-                    ToolTip = track.Name,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment =
-                        VerticalAlignment.Center,
-                    FontWeight = FontWeights.SemiBold
-                };
-
-                row.Children.Add(name);
-
-                var slider = new Slider
-                {
-                    Minimum = 0,
-                    Maximum = 100,
-                    Value = track.Volume,
-                    IsEnabled = !track.Muted,
-                    Margin = new Thickness(8, 0, 8, 0),
-                    VerticalAlignment =
-                        VerticalAlignment.Center
-                };
-
-                Grid.SetColumn(slider, 1);
-                row.Children.Add(slider);
-
-                var volume = new TextBlock
-                {
-                    Text = $"{track.Volume:0}%",
-                    VerticalAlignment =
-                        VerticalAlignment.Center,
-                    Foreground = ColorBrush("#C4B5FD")
-                };
-
-                Grid.SetColumn(volume, 2);
-                row.Children.Add(volume);
-
-                var mute = new Button
-                {
-                    Content = track.Muted
-                        ? "Réactiver" : "Muet",
-
-                    Background = track.Muted
-                        ? ColorBrush("#923F52")
-                        : _purple,
-
-                    Foreground = Brushes.White,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(8)
-                };
-
-                slider.ValueChanged += (_, _) =>
-                {
-                    track.Volume = slider.Value;
-                    track.UpdateGain();
-
-                    volume.Text =
-                        $"{track.Volume:0}%";
-
-                    SchedulePreferencesSave();
-                };
-
-                mute.Click += (_, _) =>
-                {
-                    track.Muted = !track.Muted;
-                    track.UpdateGain();
-
-                    slider.IsEnabled = !track.Muted;
-
-                    mute.Content = track.Muted
-                        ? "Réactiver" : "Muet";
-
-                    mute.Background = track.Muted
-                        ? ColorBrush("#923F52")
-                        : _purple;
-
-                    SchedulePreferencesSave();
-                    RefreshTimeline();
-                };
-
-                Grid.SetColumn(mute, 3);
-                row.Children.Add(mute);
-
-                row.Margin = new Thickness(0);
-                _trackPanel.Children.Add(new Border
-                {
-                    Background = ColorBrush("#101520"),
-                    BorderBrush = ColorBrush("#252D3E"),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(9, 7, 9, 7),
-                    Margin = new Thickness(0, 0, 0, 7),
-                    Child = row
-                });
+                var card=MakeMixerTrack(track.Name,track.Volume,100,track.Muted,index++,
+                    gain=>{track.Volume=gain;track.UpdateGain();SchedulePreferencesSave();},
+                    ()=>{track.Muted=!track.Muted;track.UpdateGain();SchedulePreferencesSave();BuildTrackControls();RefreshTimeline();});
+                _trackPanel.Children.Add(card);
             }
         }
-        finally
-        {
-            _buildingTracks = false;
-        }
+        finally{_buildingTracks=false;}
     }
 
     private async Task ExportMixAsync()

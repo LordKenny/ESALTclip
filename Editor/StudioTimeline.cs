@@ -14,10 +14,10 @@ internal sealed record TimelineLane(string Name, string? Pcm, double Length, boo
 // of WPF controls. Time and track headers remain pinned while scrolling.
 internal sealed class StudioTimeline : FrameworkElement
 {
-    private const double Header = 112, Ruler = 27, Lane = 31;
+    private const double Header = 158, Ruler = 27, Lane = 36;
     private static Brush B(string hex) { var b = (Brush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
-    private static readonly Brush Bg=B("#0E1119"), HeaderBg=B("#151B28"), GridLine=B("#252D3E"), Fg=B("#E9EDF7"), Muted=B("#9CA5B8"),
-        Video=B("#6345B4"), Audio=B("#294D69"), Sound=B("#24584E"), Select=B("#C4B5FD"), Play=B("#82D3FF"), Wave=B("#8CCFC5");
+    private static readonly Brush Bg=B("#11121A"), HeaderBg=B("#1B1D27"), GridLine=B("#2B2D39"), Fg=B("#E9EDF7"), Muted=B("#A7A9B8"),
+        Video=B("#463663"), Audio=B("#233F4D"), Sound=B("#204D42"), Select=B("#C4B5FD"), Play=B("#BDA3FF"), Wave=B("#81BFC7");
     private readonly Dictionary<string, float[]> _waves = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
     private int _generation;
@@ -26,7 +26,7 @@ internal sealed class StudioTimeline : FrameworkElement
     private SoundLayer[] _sounds=[];
     private double _duration, _position, _zoom=20, _x, _y;
     private int _selectedPart, _selectedSound=-1;
-    private bool _canEdit;
+    private bool _canEdit, _fit=true;
     private enum DragMode { None, Seek, Sound, Left, Right }
     private DragMode _drag;
     private int _dragIndex;
@@ -42,7 +42,7 @@ internal sealed class StudioTimeline : FrameworkElement
     internal Action? DeleteRequested, SplitRequested, UndoRequested, TogglePlayback;
     internal Action<int>? MuteRequested;
     internal event Action? ExtentsChanged;
-    internal double HorizontalMaximum => Math.Max(0,_duration*_zoom+24-Math.Max(1,ActualWidth-Header));
+    internal double HorizontalMaximum => Math.Max(0,_duration*_zoom+8-Math.Max(1,ActualWidth-Header));
     internal double VerticalMaximum => Math.Max(0,(_lanes.Length+1)*Lane-Math.Max(1,ActualHeight-Ruler));
     internal double HorizontalPage => Math.Max(1,ActualWidth-Header);
     internal double VerticalPage => Math.Max(1,ActualHeight-Ruler);
@@ -51,7 +51,7 @@ internal sealed class StudioTimeline : FrameworkElement
     internal StudioTimeline()
     {
         Focusable=true; ClipToBounds=true;
-        SizeChanged+=(_,_)=>{ClampOffsets(); ExtentsChanged?.Invoke(); InvalidateVisual();};
+        SizeChanged+=(_,_)=>{if(_fit&&_duration>0)Fit();else{ClampOffsets();ExtentsChanged?.Invoke();InvalidateVisual();}};
     }
 
     internal void SetProject(MontageEdit? edit,IEnumerable<TimelineLane> lanes,int selectedPart,int selectedSound)
@@ -60,6 +60,7 @@ internal sealed class StudioTimeline : FrameworkElement
         _sounds=edit?.Sounds.ToArray()??[];
         _duration=edit?.Duration??0;
         _lanes=lanes.ToArray(); _selectedPart=selectedPart; _selectedSound=selectedSound;
+        if(_fit&&_duration>0)_zoom=Math.Clamp((ActualWidth-Header-8)/_duration,.05,480);
         ClampOffsets(); ExtentsChanged?.Invoke(); InvalidateVisual();
         foreach(var lane in _lanes)
             if(lane.Pcm is string file && !_waves.ContainsKey(file) && _pending.Add(file))
@@ -67,7 +68,7 @@ internal sealed class StudioTimeline : FrameworkElement
     }
     internal void ClearProject()
     {
-        _generation++; _waves.Clear(); _pending.Clear(); _x=_y=0; _position=0;
+        _fit=true; _generation++; _waves.Clear(); _pending.Clear(); _x=_y=0; _position=0;
         SetProject(null,[],0,-1);
     }
     internal void SetEditable(bool enabled) { _canEdit=enabled; IsEnabled=enabled; if(!enabled)CancelDrag(); }
@@ -77,14 +78,14 @@ internal sealed class StudioTimeline : FrameworkElement
     internal void Scroll(double x,double y) { _x=x;_y=y;ClampOffsets();InvalidateVisual(); }
     internal void Zoom(double pixels)
     {
-        double center=_position*_zoom-_x;
-        _zoom=Math.Clamp(pixels,5,240); _x=_position*_zoom-Math.Max(0,center);
+        _fit=false; double center=_position*_zoom-_x;
+        _zoom=Math.Clamp(pixels,.05,480); _x=_position*_zoom-Math.Max(0,center);
         ClampOffsets();ExtentsChanged?.Invoke();InvalidateVisual();
     }
     internal void Fit()
     {
         if(_duration<=0)return;
-        _zoom=Math.Clamp((ActualWidth-Header-24)/_duration,5,240);_x=0;
+        _fit=true;_zoom=Math.Clamp((ActualWidth-Header-8)/_duration,.05,480);_x=0;
         ClampOffsets();ExtentsChanged?.Invoke();InvalidateVisual();
     }
     private void ClampOffsets(){_x=Math.Clamp(_x,0,HorizontalMaximum);_y=Math.Clamp(_y,0,VerticalMaximum);}
@@ -128,7 +129,7 @@ internal sealed class StudioTimeline : FrameworkElement
         for(int i=0;i<_parts.Length;i++)
         {
             var p=_parts[i]; double x=X(at),width=p.Length*_zoom;
-            Block(dc,x,Y(0),width,Video,_selectedSound<0&&i==_selectedPart,$"Vidéo {i+1}  ·  {p.Length:0.0}s",null,0,0,false);
+            Block(dc,x,Y(0),width,Video,_selectedSound<0&&i==_selectedPart,$"Clip {i+1}  ·  {p.Length:0.0}s",null,0,0,false);
             if(_selectedSound<0&&i==_selectedPart&&width>12)
             {
                 Line(dc,Select,x+3,Y(0)+7,x+3,Y(0)+Lane-7,2);
@@ -137,7 +138,7 @@ internal sealed class StudioTimeline : FrameworkElement
             for(int j=0;j<_lanes.Length;j++)
             {
                 var lane=_lanes[j];if(lane.SoundIndex>=0)continue;
-                Block(dc,x,Y(j+1),width,Audio,_selectedSound<0&&i==_selectedPart,lane.Name,lane,p.Start,p.Length,lane.Muted);
+                Block(dc,x,Y(j+1),width,Audio,false,lane.Name,lane,p.Start,p.Length,lane.Muted);
             }
             at+=p.Length;
         }
@@ -167,7 +168,7 @@ internal sealed class StudioTimeline : FrameworkElement
         }
         if(px>=Header&&px<=w)
         {
-            dc.DrawRectangle(Play,null,new Rect(px-4,Ruler-10,8,9));
+            dc.DrawRoundedRectangle(Play,null,new Rect(px-4,2,8,11),2,2);
             Line(dc,Play,px,0,px,Ruler,1.2);
         }
         dc.Pop();
@@ -181,7 +182,9 @@ internal sealed class StudioTimeline : FrameworkElement
             if(y+Lane<Ruler||y>h)continue;
             string name=row==0?"V1  Vidéo":$"A{row}  {_lanes[row-1].Name}";
             bool canMute=row>0&&_lanes[row-1].SoundIndex<0;
-            Text(dc,name,7,y+8,canMute?Header-31:Header-10,Muted,10);
+            dc.DrawRoundedRectangle(Bg,null,new Rect(8,y+7,27,22),4,4);
+            Text(dc,row==0?"V1":$"A{row}",13,y+11,21,Muted,10);
+            Text(dc,row==0?"Vidéo":_lanes[row-1].Name,42,y+10,canMute?Header-74:Header-48,Fg,11);
             if(canMute)
             {
                 bool muted=_lanes[row-1].Muted;
@@ -197,7 +200,7 @@ internal sealed class StudioTimeline : FrameworkElement
     private double TickStep()
     {
         foreach(double step in new[]{.25,.5,1,2,5,10,15,30,60,120,300,600,1800,3600})
-            if(step*_zoom>=55)return step;
+            if(step*_zoom>=70)return step;
         return 3600;
     }
     private void Block(DrawingContext dc,double x,double y,double width,Brush color,bool selected,string label,TimelineLane? lane,double start,double length,bool muted)
@@ -215,7 +218,7 @@ internal sealed class StudioTimeline : FrameworkElement
                 double source=start+Math.Clamp((xx-x)/Math.Max(.1,width),0,1)*length;
                 if(source>=lane.Length)continue;
                 int index=Math.Clamp((int)(source/lane.Length*peaks.Length),0,peaks.Length-1);
-                double amp=Math.Clamp(peaks[index],0,1)*5;
+                double amp=Math.Sqrt(Math.Clamp(peaks[index],0,1))*8;
                 Line(dc,Wave,xx,mid-amp,xx,mid+amp);
             }
         }

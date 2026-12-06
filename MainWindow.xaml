@@ -4,6 +4,38 @@
                          GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </chrome:WindowChrome.WindowChrome>
   <Window.Resources>
+    <!-- Obsidian scrollbars: native WPF Track semantics, dark thumb and paging. -->
+    <Style x:Key="ObsidianScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Background" Value="#171923"/>
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="1">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton><RepeatButton x:Name="Decrease" Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource ObsidianScrollPage}"/></Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb MinHeight="16" MinWidth="4"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border x:Name="ThumbSurface" Background="#464858" CornerRadius="3"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="#727188"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="#9B82EA"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                <Track.IncreaseRepeatButton><RepeatButton x:Name="Increase" Command="{x:Static ScrollBar.PageDownCommand}" Style="{StaticResource ObsidianScrollPage}"/></Track.IncreaseRepeatButton>
+              </Track>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                <Setter TargetName="Decrease" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/>
+                <Setter TargetName="Increase" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="8"/><Setter Property="MinHeight" Value="0"/></Trigger></Style.Triggers>
+    </Style>
+
     <Style x:Key="CaptionButton" TargetType="Button">
       <Setter Property="Width" Value="46"/>
       <Setter Property="Height" Value="34"/>
@@ -430,13 +462,13 @@
       </Border>
   <Grid Grid.Row="1">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="205"/>
+      <ColumnDefinition x:Name="NavigationColumn" Width="205"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
     <Border Background="#101520" BorderBrush="#252D3E" BorderThickness="0,0,1,0">
-      <DockPanel Margin="16,20,16,16">
+      <DockPanel x:Name="NavigationDock" Margin="16,20,16,16">
         <StackPanel DockPanel.Dock="Top">
-          <StackPanel Orientation="Horizontal" Margin="5,3,0,35">
+          <StackPanel x:Name="NavigationBrand" Orientation="Horizontal" Margin="5,3,0,35">
             <Border Width="40" Height="40" Background="#7952E8" CornerRadius="11">
               <Viewbox Margin="8">
                 <Canvas Width="24" Height="24">
@@ -449,31 +481,31 @@
               <TextBlock Text="C L I P  /  S T U D I O" Foreground="#A99BCF" FontSize="9"/>
             </StackPanel>
           </StackPanel>
-          <TextBlock Text="ESPACE DE TRAVAIL" Style="{StaticResource Eyebrow}" Margin="9,0,0,9"/>
+          <TextBlock x:Name="NavigationLabel" Text="ESPACE DE TRAVAIL" Style="{StaticResource Eyebrow}" Margin="9,0,0,9"/>
           <Grid x:Name="NavigationRail">
             <StackPanel>
-              <Button x:Name="HomeNav" Style="{StaticResource NavButton}" Click="HomeNav_Click" Background="#342B50" Foreground="#E1D8FF">
+              <Button x:Name="HomeNav" ToolTip="Accueil" AutomationProperties.Name="Accueil" Style="{StaticResource NavButton}" Click="HomeNav_Click" Background="#342B50" Foreground="#E1D8FF">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                  <TextBlock Text="Accueil" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="HomeNavLabel" Text="Accueil" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <Button x:Name="ClipsNav" Style="{StaticResource NavButton}" Click="ClipsNav_Click">
+              <Button x:Name="ClipsNav" ToolTip="Bibliothèque" AutomationProperties.Name="Bibliothèque" Style="{StaticResource NavButton}" Click="ClipsNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                  <TextBlock Text="Bibliothèque" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="ClipsNavLabel" Text="Bibliothèque" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <Button x:Name="CaptureNav" Style="{StaticResource NavButton}" Click="CaptureNav_Click">
+              <Button x:Name="CaptureNav" ToolTip="Capture" AutomationProperties.Name="Capture" Style="{StaticResource NavButton}" Click="CaptureNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                  <TextBlock Text="Capture" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="CaptureNavLabel" Text="Capture" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <Button x:Name="SettingsNav" Style="{StaticResource NavButton}" Click="SettingsNav_Click">
+              <Button x:Name="SettingsNav" ToolTip="Paramètres" AutomationProperties.Name="Paramètres" Style="{StaticResource NavButton}" Click="SettingsNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                  <TextBlock Text="Paramètres" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="SettingsNavLabel" Text="Paramètres" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
             </StackPanel>
@@ -485,9 +517,9 @@
         <Grid/>
       </DockPanel>
     </Border>
-    <Grid Grid.Column="1" Margin="26,19,26,22">
+    <Grid x:Name="WorkspaceGrid" Grid.Column="1" Margin="26,19,26,22">
       <Grid.RowDefinitions>
-        <RowDefinition Height="76"/>
+        <RowDefinition x:Name="HeadingRow" Height="76"/>
         <RowDefinition Height="*"/>
       </Grid.RowDefinitions>
       <Grid Grid.Row="0">

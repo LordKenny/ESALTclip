@@ -192,7 +192,17 @@ public partial class MainWindow : Window
             _audioStudioView.ActivatePage();
         }
 
-        PageTitle.Text = title;
+        bool studio = selectedPage == ClipsPage;
+        NavigationColumn.Width = new GridLength(studio ? 58 : 205);
+        NavigationDock.Margin = studio ? new Thickness(6,16,6,10) : new Thickness(16,20,16,16);
+        NavigationBrand.Visibility = NavigationLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
+        HomeNavLabel.Visibility = ClipsNavLabel.Visibility = CaptureNavLabel.Visibility = SettingsNavLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var nav in _navigationButtons) nav.Padding = studio ? new Thickness(9,12,5,12) : new Thickness(12);
+        WorkspaceGrid.Margin = studio ? new Thickness(12,8,12,10) : new Thickness(26,19,26,22);
+        HeadingRow.Height = new GridLength(studio ? 52 : 76);
+        PageTitle.FontSize = studio ? 22 : 28;
+        PageSubtitle.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Text = studio ? "Studio de montage" : title;
         PageSubtitle.Text = subtitle;
 
         foreach (var button in _navigationButtons)
