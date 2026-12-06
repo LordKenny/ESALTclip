@@ -1,0 +1,66 @@
+name: Publish ESALT Clip 0.5.9
+on:
+  push:
+    branches: ['release/v0.5.9']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v059
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.5.9'
+          $source = '45ddddf0ed7842a1f70d07a0a1e1e3ed84c6109e'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47699727776,47699727753,47699727805)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47699727776 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.5.9') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.5.9') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Discord Rich Presence — pré-alpha
+          - Nouveau partage d’activité Discord, désactivé par défaut.
+          - Nom du jeu reconnu, logo ESALT, état du replay et durée de session.
+          - Activation dans Paramètres > Discord sans redémarrage du replay.
+          - Connexion IPC locale, sans token utilisateur ni connexion supplémentaire.
+          - Suppression de l’activité à la fermeture du jeu ou à la désactivation.
+          - Moteur audio et vidéo inchangé.
+          - Affichage du logo, priorité du statut et connexion au client Discord à vérifier en conditions réelles.
+          - FFmpeg/ffprobe requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.5.9 - Discord Rich Presence" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
