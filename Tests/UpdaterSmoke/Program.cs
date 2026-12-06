@@ -49,6 +49,19 @@ static async Task Reject(Func<Task> action, string message)
 }
 try
 {
+    string local = Path.Combine(root, "local");
+    string installed = Path.Combine(local, "Programs", "ESALT Clip");
+    string installedUpdates = Path.Combine(installed, "Updates");
+    string portableStore = Path.Combine(local, "ESALTClip");
+    Directory.CreateDirectory(installed);
+    Require(PortableUpdateInstaller.ResolveUpdateRoot(installed,local)==portableStore,"missing install marker stays portable");
+    File.WriteAllText(Path.Combine(installed,"ESALTClip.installed"),"ESALT installed v1");
+    Require(PortableUpdateInstaller.ResolveUpdateRoot(installed,local)==installedUpdates,"setup uses isolated update store");
+    string managed=Path.Combine(installedUpdates,"Versions","v0.6.4-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(managed);
+    Require(PortableUpdateInstaller.ResolveUpdateRoot(managed,local)==installedUpdates,"updated installed executable retains store");
+    Require(PortableUpdateInstaller.ResolveUpdateRoot(source,local)==portableStore,"external portable stays isolated");
+    Require(PortableUpdateInstaller.ResolveUpdateRoot(Path.Combine(installedUpdates,"Versions","unknown"),local)==portableStore,"unknown folder stays portable");
     var release = new AvailableRelease(target, page, "fixture only", new FileInfo(zip).Length);
     string originalHash = Hash(Path.Combine(source, "ESALTClip.dll"));
     string keep = Path.Combine(source, "keep-test.txt");

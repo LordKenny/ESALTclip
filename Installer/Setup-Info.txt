@@ -1,0 +1,10 @@
+ESALT Clip - installation Windows x64
+
+Le runtime .NET est inclus. FFmpeg et FFprobe compatibles avec ddagrab et gfxcapture restent nécessaires pour la capture et ne sont pas inclus dans ce setup.
+
+Si FFmpeg est absent, installez une distribution compatible depuis https://ffmpeg.org/download.html ou, dans un terminal Windows, utilisez :
+winget install --id Gyan.FFmpeg.Shared --exact --source winget
+
+Les clips et réglages existants sont conservés. Le dossier d'installation est réservé aux fichiers du programme ; ne placez pas de données personnelles dans Updates.
+
+Le setup n'est pas signé : vérifiez la somme SHA-256 publiée sur GitHub.

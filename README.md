@@ -10,4 +10,6 @@ La base Obsidian Lite 0.3.7 sera importée sur `main`. Les changements de mise �
 
 Les versions distribuées seront publiées via GitHub Releases. La recherche doit rester silencieuse : aucune notification système, aucun téléchargement ou redémarrage sans action volontaire.
 
-Ce dépôt est en cours d'initialisation. Aucune version téléchargeable n'est publiée pour le moment.
+Téléchargements : https://github.com/LordKenny/ESALTclip/releases/latest
+
+Le ZIP portable et, à partir de la 0.6.3, le setup Windows x64 sont générés par GitHub Actions. Voir INSTALLATEUR.md. FFmpeg/FFprobe restent nécessaires.

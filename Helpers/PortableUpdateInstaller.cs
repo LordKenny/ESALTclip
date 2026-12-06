@@ -18,8 +18,32 @@ internal static class PortableUpdateInstaller
     private const long MaxExtractBytes = 2L * 1024 * 1024 * 1024;
     private const string Exe = "ESALTClip.exe";
     private const string Marker = "ESALTClip.portable";
-    private static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ESALTClip");
+    private static readonly string Root = ResolveUpdateRoot(AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    internal static string ResolveUpdateRoot(string currentDirectory, string localAppData)
+    {
+        string portable = Path.Combine(localAppData, "ESALTClip");
+        try
+        {
+            string install = Path.Combine(localAppData, "Programs", "ESALT Clip");
+            string updates = Path.Combine(install, "Updates");
+            string marker = Path.Combine(install, "ESALTClip.installed");
+            if (!Directory.Exists(install) || IsReparse(install) ||
+                !File.Exists(marker) || IsReparse(marker) ||
+                new FileInfo(marker).Length > 128 ||
+                File.ReadAllText(marker).Trim() != "ESALT installed v1") return portable;
+            if (Directory.Exists(updates) && IsReparse(updates)) return portable;
+            string current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
+            string versions = Path.Combine(updates, "Versions");
+            if (string.Equals(current, install, StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(Path.GetDirectoryName(current), versions, StringComparison.OrdinalIgnoreCase) &&
+                 ManagedVersion(Path.GetFileName(current), out _) &&
+                 (!Directory.Exists(versions) || !IsReparse(versions)))) return updates;
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        return portable;
+    }
     private static readonly string Versions = Path.Combine(Root, "Versions");
     private static readonly string Active = Path.Combine(Root, "active-version.txt");
     private static readonly HttpClient Client = new(new HttpClientHandler
