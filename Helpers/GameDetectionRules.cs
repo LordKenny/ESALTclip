@@ -29,6 +29,19 @@ internal static class GameDetectionRules
             ||description.Contains("video game",StringComparison.OrdinalIgnoreCase);
     }
 
+    // Display aliases are cosmetic only. Unknown games still use metadata;
+    // process identification and audio routing do not depend on these names.
+    internal static string DisplayName(string exe,string product,string description)
+    {
+        if(string.Equals(exe,"cs2",StringComparison.OrdinalIgnoreCase))
+            return "Counter-Strike 2";
+
+        bool Useful(string value) => !string.IsNullOrWhiteSpace(value)
+            && !string.Equals(value.Trim(),exe,StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(value.Trim(),exe+".exe",StringComparison.OrdinalIgnoreCase);
+        return Useful(product)?product.Trim():Useful(description)?description.Trim():exe;
+    }
+
     internal static string[] TrackNames(bool auto,IEnumerable<string> selected) =>
         (auto ? new[]{"Jeu (auto)"}.Concat(selected.Take(2)) : selected.Take(3)).ToArray();
 

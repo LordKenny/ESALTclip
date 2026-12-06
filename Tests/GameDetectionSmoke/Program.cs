@@ -19,4 +19,9 @@ Check(GameDetectionRules.FilePrefix(new string('x',100)).Length==65,"Game name l
 Check(GameDetectionRules.TrackNames(true,["Discord","Spotify"]).SequenceEqual(new[]{"Jeu (auto)","Discord","Spotify"}),"Automatic game slot and two manual apps");
 Check(GameDetectionRules.TrackNames(true,["A","B","C"]).SequenceEqual(new[]{"Jeu (auto)","A","B"}),"Automatic slot capacity");
 Check(GameDetectionRules.TrackNames(false,["A","B","C"]).SequenceEqual(new[]{"A","B","C"}),"Manual profile preserved");
+Check(GameDetectionRules.DisplayName("cs2","cs2","")=="Counter-Strike 2","CS2 friendly name");
+Check(GameDetectionRules.DisplayName("CS2","","")=="Counter-Strike 2","CS2 alias case insensitive");
+Check(GameDetectionRules.DisplayName("indie","indie.exe","An Indie Adventure")=="An Indie Adventure","Prefer descriptive metadata to executable name");
+Check(GameDetectionRules.DisplayName("game","Custom Game","Game description")=="Custom Game","Preserve unknown game product name");
+Check(GameDetectionRules.DisplayName("unknown","","")=="unknown","Unknown game fallback");
 Console.WriteLine("Game detection rule tests passed.");

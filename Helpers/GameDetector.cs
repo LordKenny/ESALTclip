@@ -66,8 +66,7 @@ internal static class GameDetector
             }
             bool likely=manual||GameDetectionRules.LooksLikeGame(path,coversMonitor,description);
             // Do not store arbitrary window titles (documents, chat names).
-            string name=!string.IsNullOrWhiteSpace(product)?product.Trim():
-                !string.IsNullOrWhiteSpace(description)?description.Trim():exe;
+            string name=GameDetectionRules.DisplayName(exe,product,description);
             if(name.Length>96)name=name[..96];
             return new DetectedGame(pid,name,likely,manual);
         }
