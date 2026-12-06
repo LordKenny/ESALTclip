@@ -620,6 +620,7 @@ public sealed partial class AudioStudioView : UserControl
         }
     }
 
+    internal bool IsExportingForCompression => _exporting || _loading;
     internal bool BlocksSoftwareUpdate => _loading || _exporting || _clipPath is not null;
 
     public async Task CloseForShutdownAsync()

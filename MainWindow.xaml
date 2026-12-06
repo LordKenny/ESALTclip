@@ -502,6 +502,12 @@
                   <TextBlock x:Name="MontageNavLabel" Text="Montage" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
+              <Button x:Name="CompressorNav" ToolTip="Compresseur" AutomationProperties.Name="Compresseur" Style="{StaticResource NavButton}" Click="CompressorNav_Click">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                  <TextBlock x:Name="CompressorNavLabel" Text="Compresseur" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <Button x:Name="CaptureNav" ToolTip="Capture" AutomationProperties.Name="Capture" Style="{StaticResource NavButton}" Click="CaptureNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -645,6 +651,78 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="ClipsPage" Visibility="Collapsed"/>
+        <Grid x:Name="CompressorPage" Visibility="Collapsed">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,5,5">
+              <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel>
+                  <TextBlock Text="ESALT / ENCODE" Style="{StaticResource Eyebrow}"/>
+                  <TextBlock Text="Des clips plus légers" FontSize="25" FontWeight="SemiBold" Margin="0,7,0,6"/>
+                  <TextBlock Text="Crée une copie MP4 prête à partager. Les fichiers d’origine et leurs pistes audio restent intacts." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                  <TextBlock Text="CLIP SOURCE" Style="{StaticResource Eyebrow}" Margin="0,0,0,8"/>
+                  <ComboBox x:Name="CompressClipBox" DisplayMemberPath="Label" Height="40" SelectionChanged="CompressClip_Changed" Margin="0,0,0,10"/>
+                  <WrapPanel>
+                    <Button x:Name="CompressBrowseButton" Content="Parcourir…" Style="{StaticResource SecondaryButton}" Click="CompressBrowse_Click" Margin="0,0,8,8"/>
+                    <Button x:Name="CompressRefreshButton" Content="Actualiser les clips" Style="{StaticResource SecondaryButton}" Click="CompressRefresh_Click" Margin="0,0,0,8"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="CompressSourceInfo" Text="Choisis un clip." Foreground="#C4B5FD" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+              <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}">
+                  <StackPanel>
+                    <TextBlock Text="Compression" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+                    <TextBlock Text="PROFIL / TAILLE CIBLE" Style="{StaticResource Eyebrow}"/>
+                    <ComboBox x:Name="CompressModeBox" SelectedIndex="1" Height="40" Margin="0,7,0,14">
+                      <ComboBoxItem Content="Qualité élevée" Tag="quality"/>
+                      <ComboBoxItem Content="Équilibré (recommandé)" Tag="balanced"/>
+                      <ComboBoxItem Content="Compression maximale" Tag="small"/>
+                      <ComboBoxItem Content="Cible 10 Mo" Tag="10"/>
+                      <ComboBoxItem Content="Cible 25 Mo" Tag="25"/>
+                      <ComboBoxItem Content="Cible 50 Mo" Tag="50"/>
+                    </ComboBox>
+                    <TextBlock Text="RÉSOLUTION MAXIMALE" Style="{StaticResource Eyebrow}"/>
+                    <ComboBox x:Name="CompressResolutionBox" SelectedIndex="0" Height="40" Margin="0,7,0,14">
+                      <ComboBoxItem Content="Originale" Tag="0"/>
+                      <ComboBoxItem Content="1080p" Tag="1080"/>
+                      <ComboBoxItem Content="720p" Tag="720"/>
+                      <ComboBoxItem Content="480p" Tag="480"/>
+                    </ComboBox>
+                    <TextBlock Text="FRÉQUENCE D’IMAGES" Style="{StaticResource Eyebrow}"/>
+                    <ComboBox x:Name="CompressFpsBox" SelectedIndex="0" Height="40" Margin="0,7,0,10">
+                      <ComboBoxItem Content="Originale" Tag="0"/>
+                      <ComboBoxItem Content="30 FPS maximum" Tag="30"/>
+                    </ComboBox>
+                    <TextBlock Text="H.264 / AAC · Les tailles cibles sont approximatives (encodage en deux passes)." Style="{StaticResource Description}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                  <StackPanel>
+                    <TextBlock Text="Résultat" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+                    <TextBlock Text="TAILLE ORIGINALE" Style="{StaticResource Eyebrow}"/>
+                    <TextBlock x:Name="CompressBeforeText" Text="—" FontSize="26" FontWeight="SemiBold" Margin="0,6,0,14"/>
+                    <TextBlock Text="TAILLE COMPRESSÉE" Style="{StaticResource Eyebrow}"/>
+                    <TextBlock x:Name="CompressAfterText" Text="—" Foreground="#79E7BE" FontSize="26" FontWeight="SemiBold" Margin="0,6,0,6"/>
+                    <TextBlock x:Name="CompressSavingsText" Text="En attente d’un encodage" Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <ProgressBar x:Name="CompressProgress" Height="7" Minimum="0" Maximum="100" Foreground="#9C7AF2" Background="#252D3E" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="CompressStatus" Text="Prêt." Foreground="#C4B5FD" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <WrapPanel>
+                    <Button x:Name="CompressStartButton" Content="Compresser le clip" Style="{StaticResource PrimaryButton}" Click="CompressStart_Click" Margin="0,0,8,8"/>
+                    <Button x:Name="CompressCancelButton" Content="Annuler" Style="{StaticResource SecondaryButton}" Click="CompressCancel_Click" IsEnabled="False" Margin="0,0,8,8"/>
+                    <Button x:Name="CompressOpenButton" Content="Ouvrir le dossier du résultat" Style="{StaticResource SecondaryButton}" Click="CompressOpen_Click" IsEnabled="False" Margin="0,0,0,8"/>
+                  </WrapPanel>
+                  <TextBlock Text="Compression manuelle, priorité réduite et nombre de threads limité. L’encodage peut quand même réduire les FPS : utilise-le de préférence entre deux parties. Le son est le mix stéréo du fichier source, pas les modifications non exportées du studio." Style="{StaticResource Description}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
         <Grid x:Name="CapturePage" Visibility="Collapsed">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="CaptureCards" Margin="0,0,5,5">

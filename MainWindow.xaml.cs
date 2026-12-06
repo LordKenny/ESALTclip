@@ -54,6 +54,7 @@ public partial class MainWindow : Window
             HomeNav,
             ClipsNav,
             MontageNav,
+            CompressorNav,
             CaptureNav,
             SettingsNav
         ];
@@ -191,6 +192,7 @@ public partial class MainWindow : Window
         HomePage.Visibility = selectedPage == HomePage ? Visibility.Visible : Visibility.Collapsed;
         ClipsPage.Visibility = selectedPage == ClipsPage ? Visibility.Visible : Visibility.Collapsed;
         CapturePage.Visibility = selectedPage == CapturePage ? Visibility.Visible : Visibility.Collapsed;
+        CompressorPage.Visibility = selectedPage == CompressorPage ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = selectedPage == SettingsPage ? Visibility.Visible : Visibility.Collapsed;
 
         if (selectedPage == ClipsPage)
@@ -210,7 +212,7 @@ public partial class MainWindow : Window
         NavigationColumn.Width = new GridLength(studio ? 58 : 205);
         NavigationDock.Margin = studio ? new Thickness(6,16,6,10) : new Thickness(16,20,16,16);
         NavigationBrand.Visibility = NavigationLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
-        HomeNavLabel.Visibility = ClipsNavLabel.Visibility = MontageNavLabel.Visibility = CaptureNavLabel.Visibility = SettingsNavLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
+        HomeNavLabel.Visibility = ClipsNavLabel.Visibility = MontageNavLabel.Visibility = CompressorNavLabel.Visibility = CaptureNavLabel.Visibility = SettingsNavLabel.Visibility = studio ? Visibility.Collapsed : Visibility.Visible;
         foreach (var nav in _navigationButtons) nav.Padding = studio ? new Thickness(9,12,5,12) : new Thickness(12);
         WorkspaceGrid.Margin = studio ? new Thickness(12,8,12,10) : new Thickness(26,19,26,22);
         HeadingRow.Height = new GridLength(studio ? 52 : 76);
@@ -980,6 +982,7 @@ public partial class MainWindow : Window
 
         try
         {
+            await StopCompressionForShutdownAsync();
             ResetGameDetection();
             CloseClipOverlay();
             StopVoice();

@@ -115,7 +115,7 @@ public partial class MainWindow
     // A buffered replay can be stopped by the normal graceful shutdown.
     private bool UpdateCanInstall =>
         !_recording && !_busy && !_savingClip && !_replayBusy &&
-        !_audioTesting && !_shutdownInProgress && !_closeRequested &&
+        !_audioTesting && !_shutdownInProgress && !_closeRequested && _compressionCancellation is null &&
         !(_audioStudioView?.BlocksSoftwareUpdate ?? false);
 
     private void RefreshUpdateNotice()
