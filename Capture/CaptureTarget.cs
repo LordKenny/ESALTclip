@@ -93,6 +93,8 @@ internal static class CaptureTargets
 
     public static CaptureTarget Resolve(CaptureSettings settings)
     {
+        if (settings.CaptureSourceKey == "gpu")
+            return new CaptureTarget("gpu", "Écran GPU direct (sortie DXGI 0, recommandé)", true);
         var sources = List();
         return sources.FirstOrDefault(x => x.Key == settings.CaptureSourceKey)
             ?? throw new InvalidOperationException("Source vidéo indisponible. Actualise la liste et sélectionne une fenêtre ou un écran actif. Aucun écran de remplacement ne sera enregistré.");

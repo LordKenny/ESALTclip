@@ -62,6 +62,16 @@ public partial class MainWindow : Window
         InitializeMotion();
         InitializeUpdates();
         Closed += (_, _) => DisposeDiscordPresence();
+        StateChanged += (_, _) =>
+        {
+            if (IsVisible && WindowState != WindowState.Minimized && !_shutdownInProgress)
+                UpdateReplayControls();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && WindowState != WindowState.Minimized && !_shutdownInProgress)
+                UpdateReplayControls();
+        };
         RefreshAudioDevices();
     }
 
@@ -137,7 +147,7 @@ public partial class MainWindow : Window
             await SetReplayEnabledAsync(false);
             SetReplayStatus("Replay interrompu. Relance-le depuis Capture. " + reason, Brushes.OrangeRed);
         }
-        else if (_replayExpected)
+        else if (_replayExpected && IsVisible && WindowState != WindowState.Minimized)
         {
             UpdateReplayControls();
         }

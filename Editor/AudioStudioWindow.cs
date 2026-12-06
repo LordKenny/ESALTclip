@@ -851,6 +851,7 @@ public sealed class AudioStudioWindow : Window
             ?? throw new InvalidOperationException(
                 $"Impossible de lancer {tool}.");
 
+        ClipForge.Helpers.BackgroundProcessPriority.TryLower(process);
         var stdout =
             process.StandardOutput.ReadToEndAsync();
 
