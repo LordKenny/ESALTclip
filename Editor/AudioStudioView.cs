@@ -859,8 +859,13 @@ public sealed partial class AudioStudioView : UserControl
         Grid.SetRow(_status, 4);
         main.Children.Add(_status);
 
-        Grid.SetColumn(main, 1);
-        root.Children.Add(main);
+        // Preserve the preview and mixer on small windows; the editor can scroll vertically.
+        var workspace = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = main };
+        main.Height = 650;
+        workspace.SizeChanged += (_, _) => main.Height = Math.Max(650, workspace.ActualHeight);
+        Grid.SetColumn(workspace, 1);
+        root.Children.Add(workspace);
 
         Content = root;
     }
@@ -1406,6 +1411,7 @@ public sealed partial class AudioStudioView : UserControl
                         : _purple;
 
                     SchedulePreferencesSave();
+                    RefreshTimeline();
                 };
 
                 Grid.SetColumn(mute, 3);
@@ -1503,6 +1509,7 @@ public sealed partial class AudioStudioView : UserControl
 
         BuildTrackControls();
         SchedulePreferencesSave();
+        RefreshTimeline();
     }
 
     private void PlayPlayback()
@@ -1664,6 +1671,7 @@ public sealed partial class AudioStudioView : UserControl
 
     private void UpdateTime()
     {
+        _studioTimeline.SetPlayhead(_position);
         int positionSecond = (int)Math.Max(0, _position);
         int durationSecond = (int)Math.Max(0, _duration);
         if (positionSecond != _displayedPositionSecond || durationSecond != _displayedDurationSecond)

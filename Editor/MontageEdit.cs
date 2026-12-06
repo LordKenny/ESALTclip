@@ -80,6 +80,23 @@ internal sealed class MontageEdit
         return true;
     }
 
+    // Ripple trim: remove only material inside the selected source segment.
+    internal bool Trim(int index, bool left, double amount)
+    {
+        if (index < 0 || index >= _parts.Count || !double.IsFinite(amount) ||
+            amount < .025 || _parts[index].Length - amount < .1) return false;
+        var p = _parts[index];
+        double start = PartStart(index) + (left ? 0 : p.Length - amount);
+        double end = start + amount;
+        Remember();
+        _parts[index] = left ? new(p.Start + amount, p.End) : new(p.Start, p.End - amount);
+        _sounds = _sounds.Select(s => s with
+        {
+            Start = s.Start >= end ? s.Start - amount : s.Start >= start ? start : s.Start
+        }).Where(s => s.Start < Duration).ToList();
+        return true;
+    }
+
     internal bool AddSound(string file, double position)
     {
         if (_sounds.Count >= MaxSounds || string.IsNullOrWhiteSpace(file) ||

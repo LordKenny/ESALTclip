@@ -17,10 +17,13 @@ public sealed partial class AudioStudioView
     private bool _montageDirty;
     private readonly Dictionary<string,string> _labels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string,FileStream> _sounds = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Grid _segments = new() { Height = 30 };
-    private readonly Canvas _soundStrip = new() { Height = 18, ClipToBounds = true };
+    private readonly StudioTimeline _studioTimeline = new();
+    private readonly System.Windows.Controls.Primitives.ScrollBar _timelineHorizontal = new() { Orientation = Orientation.Horizontal, SmallChange = 40 };
+    private readonly System.Windows.Controls.Primitives.ScrollBar _timelineVertical = new() { Orientation = Orientation.Vertical, SmallChange = 31 };
+    private int _selectedSound = -1;
+    private bool _scrollSync;
     private readonly StackPanel _addedTracks = new();
-    private readonly List<Button> _partButtons = new();
+
     private FrameworkElement? _tools;
     private Button? _split,_delete,_undo,_resetMontage,_import,_cancel;
     private FrameworkElement BuildMontagePanel()
@@ -31,18 +34,43 @@ public sealed partial class AudioStudioView
         _split=MakeButton("Scinder",(_,_)=>{
             if(_edit is null)return; PausePlayback();
             int index=_edit.Locate(_position).Index;
-            if(_edit.Split(_position)){_selectedPart=index+1;Changed();}
+            if(_edit.Split(_position)){_selectedPart=index+1;_selectedSound=-1;Changed();}
             else _status.Text="Place le curseur à au moins 0,1 s des bords.";
         });
-        _delete=MakeButton("Supprimer le segment",(_,_)=>{if(_edit is null)return;PausePlayback();if(_edit.Remove(_selectedPart))Changed();});
-        _undo=MakeButton("Annuler coupe / son",(_,_)=>{if(_edit is null)return;PausePlayback();_edit.Undo();Changed();});
-        _resetMontage=MakeButton("Réinitialiser montage",(_,_)=>{if(_edit is null)return;PausePlayback();_edit.Reset();_position=0;Changed();});
+        _delete=MakeButton("Supprimer",(_,_)=>DeleteTimelineSelection());
+        _undo=MakeButton("Annuler coupe / son",(_,_)=>{if(_edit is null)return;PausePlayback();_edit.Undo();_selectedSound=-1;Changed();});
+        _resetMontage=MakeButton("Réinitialiser montage",(_,_)=>{if(_edit is null)return;PausePlayback();_edit.Reset();_selectedSound=-1;_position=0;Changed();});
         foreach(var b in new[]{_split,_delete,_undo,_resetMontage})
         {b.Background=ColorBrush("#252D3E");b.Padding=new Thickness(10,4,10,4);b.Margin=new Thickness(0,0,6,3);tools.Children.Add(b);}
+        var zoomOut=MakeButton("−",(_,_)=>_studioTimeline.Zoom(_studioTimeline.PixelsPerSecond/1.35));
+        var zoomIn=MakeButton("+",(_,_)=>_studioTimeline.Zoom(_studioTimeline.PixelsPerSecond*1.35));
+        var fit=MakeButton("Ajuster",(_,_)=>_studioTimeline.Fit());
+        foreach(var z in new[]{zoomOut,zoomIn,fit}){z.Background=ColorBrush("#252D3E");z.Padding=new Thickness(9,4,9,4);z.Margin=new Thickness(0,0,5,3);tools.Children.Add(z);}
         panel.Children.Add(tools);
-        panel.Children.Add(new TextBlock{Text="TIMELINE VIDÉO · sélectionner un segment",FontSize=10,Foreground=ColorBrush("#A99BCF"),Margin=new Thickness(0,2,0,4)});
-        panel.Children.Add(_segments);_soundStrip.Background=ColorBrush("#101520");_soundStrip.Margin=new Thickness(0,4,0,0);
-        _soundStrip.SizeChanged+=(_,_)=>DrawSounds();panel.Children.Add(_soundStrip);
+        var frame=new Grid{Height=192,Background=ColorBrush("#101520")};
+        frame.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
+        frame.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        frame.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        frame.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        frame.Children.Add(_studioTimeline);
+        Grid.SetRow(_timelineHorizontal,1);frame.Children.Add(_timelineHorizontal);
+        Grid.SetColumn(_timelineVertical,1);frame.Children.Add(_timelineVertical);
+        _studioTimeline.ExtentsChanged+=SyncTimelineScroll;
+        _timelineHorizontal.ValueChanged+=(_,_)=>{if(!_scrollSync)_studioTimeline.Scroll(_timelineHorizontal.Value,_timelineVertical.Value);};
+        _timelineVertical.ValueChanged+=(_,_)=>{if(!_scrollSync)_studioTimeline.Scroll(_timelineHorizontal.Value,_timelineVertical.Value);};
+        _studioTimeline.PauseRequested=PausePlayback;
+        _studioTimeline.SeekRequested=Seek;
+        _studioTimeline.PartSelected=i=>{_selectedPart=i;_selectedSound=-1;_studioTimeline.SetSelection(i,-1);UpdateButtons();};
+        _studioTimeline.SoundSelected=i=>{_selectedSound=i;_studioTimeline.SetSelection(_selectedPart,i);UpdateButtons();};
+        _studioTimeline.SoundMoved=(i,start)=>{if(_edit is not null&&i<_edit.Sounds.Count&&_edit.SetSound(i,start,_edit.Sounds[i].Gain)){_selectedSound=i;Changed();}};
+        _studioTimeline.PartTrimmed=(i,left,amount)=>{if(_edit?.Trim(i,left,amount)==true){_selectedPart=i;_selectedSound=-1;Changed();}};
+        _studioTimeline.DeleteRequested=DeleteTimelineSelection;
+        _studioTimeline.SplitRequested=()=>_split?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        _studioTimeline.UndoRequested=()=>{if(_edit?.CanUndo==true){PausePlayback();_edit.Undo();_selectedSound=-1;Changed();}};
+        _studioTimeline.TogglePlayback=()=>{if(_playing)PausePlayback();else PlayPlayback();};
+        _studioTimeline.MuteRequested=i=>{if(i>=0&&i<_tracks.Count){var t=_tracks[i];t.Muted=!t.Muted;t.UpdateGain();BuildTrackControls();SchedulePreferencesSave();RefreshTimeline();}};
+        panel.Children.Add(new Border{BorderBrush=ColorBrush("#30384A"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),ClipToBounds=true,Child=frame});
+        panel.Children.Add(new TextBlock{Text="C : scinder · Suppr : retirer · Espace : lecture · Glisse les bords vidéo ou les sons",FontSize=10,Foreground=_muted,Margin=new Thickness(0,4,0,0),TextWrapping=TextWrapping.Wrap});
         panel.Visibility=Visibility.Collapsed;return panel;
     }
     private FrameworkElement CombinedTracks()
@@ -66,7 +94,7 @@ public sealed partial class AudioStudioView
         if(_edit is not null)return;
         _sourceDuration=_duration;
         if(!double.IsFinite(_duration)||_duration<.1||_duration>86400)return;
-        _edit=new MontageEdit(_duration);_selectedPart=0;_playingPart=0;RefreshMontage();
+        _edit=new MontageEdit(_duration);_selectedPart=0;_playingPart=0;_selectedSound=-1;RefreshMontage();
     }
     private double SourceTime(double position)=>_edit?.SourceTime(position)??position;
     private bool ConfirmDiscard()=>!_montageDirty||MessageBox.Show("Le montage non exporté sera perdu. Continuer ?","ESALT Clip",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes;
@@ -79,18 +107,9 @@ public sealed partial class AudioStudioView
     }
     private void RefreshMontage()
     {
-        _segments.Children.Clear();_segments.ColumnDefinitions.Clear();_partButtons.Clear();_addedTracks.Children.Clear();
-        if(_edit is null){DrawSounds();UpdateButtons();return;}
-        for(int i=0;i<_edit.Parts.Count;i++)
-        {
-            int index=i;var part=_edit.Parts[i];
-            _segments.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(part.Length,GridUnitType.Star)});
-            var b=MakeButton($"{i+1} · {part.Length:0.0}s",(_,_)=>{if(_edit is null||_loading||_exporting)return;_selectedPart=index;Seek(_edit.PartStart(index));PaintParts();});
-            b.Margin=new Thickness(1,0,1,0);b.Padding=new Thickness(3);b.MinWidth=0;b.MinHeight=26;
-            b.ToolTip=$"Source : {part.Start:0.00}s – {part.End:0.00}s";
-            Grid.SetColumn(b,i);_segments.Children.Add(b);_partButtons.Add(b);
-        }
-        PaintParts();DrawSounds();
+        _addedTracks.Children.Clear();
+        RefreshTimeline();
+        if(_edit is null){UpdateButtons();return;}
         if(_edit.Sounds.Count>0)_addedTracks.Children.Add(new TextBlock{Text="SONS IMPORTÉS · position et volume",Foreground=ColorBrush("#79E7BE"),FontSize=11,Margin=new Thickness(0,6,0,8)});
         for(int i=0;i<_edit.Sounds.Count;i++)
         {
@@ -118,28 +137,55 @@ public sealed partial class AudioStudioView
         }
         UpdateButtons();
     }
-    private void PaintParts(){for(int i=0;i<_partButtons.Count;i++)_partButtons[i].Background=i==_selectedPart?_purple:ColorBrush("#342B50");}
-    private void DrawSounds()
+    private void SyncTimelineScroll()
     {
-        _soundStrip.Children.Clear();if(_edit is null||_edit.Duration<=0)return;
-        foreach(var sound in _edit.Sounds)
+        _scrollSync=true;
+        try
         {
-            if(!_sounds.TryGetValue(sound.File,out var stream))continue;
-            double length=Math.Min(stream.Length/384000.0,_edit.Duration-sound.Start);
-            var bar=new Border{Background=ColorBrush("#24584E"),BorderBrush=ColorBrush("#79E7BE"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(4),Height=17,Width=Math.Max(2,length/_edit.Duration*_soundStrip.ActualWidth),Child=new TextBlock{Text=_labels.GetValueOrDefault(sound.File,"Audio"),Foreground=Brushes.White,FontSize=10,Margin=new Thickness(4,0,4,0),TextTrimming=TextTrimming.CharacterEllipsis},ToolTip=$"{sound.Start:0.0}s · {length:0.0}s"};
-            Canvas.SetLeft(bar,sound.Start/_edit.Duration*_soundStrip.ActualWidth);_soundStrip.Children.Add(bar);
+            _timelineHorizontal.Maximum=_studioTimeline.HorizontalMaximum;
+            _timelineHorizontal.ViewportSize=_studioTimeline.HorizontalPage;
+            _timelineHorizontal.LargeChange=_studioTimeline.HorizontalPage*.8;
+            _timelineHorizontal.Value=_studioTimeline.OffsetX;
+            _timelineVertical.Maximum=_studioTimeline.VerticalMaximum;
+            _timelineVertical.ViewportSize=_studioTimeline.VerticalPage;
+            _timelineVertical.LargeChange=_studioTimeline.VerticalPage*.8;
+            _timelineVertical.Value=_studioTimeline.OffsetY;
         }
+        finally{_scrollSync=false;}
+    }
+    private void RefreshTimeline()
+    {
+        if(_edit is null){_studioTimeline.ClearProject();return;}
+        var lanes=new List<TimelineLane>();
+        foreach(var t in _tracks)
+            lanes.Add(new TimelineLane(t.Name,_cacheDirectory is null?null:Path.Combine(_cacheDirectory,$"track_{t.Index}.pcm"),t.Stream.Length/384000.0,t.Muted));
+        for(int i=0;i<_edit.Sounds.Count;i++)
+        {
+            var sound=_edit.Sounds[i];
+            if(_sounds.TryGetValue(sound.File,out var stream))
+                lanes.Add(new TimelineLane(_labels.GetValueOrDefault(sound.File,"Audio"),sound.File,stream.Length/384000.0,sound.Gain==0,i));
+        }
+        if(_selectedSound>=_edit.Sounds.Count)_selectedSound=-1;
+        _studioTimeline.SetProject(_edit,lanes,_selectedPart,_selectedSound);
+        _studioTimeline.SetPlayhead(_position);
+    }
+    private void DeleteTimelineSelection()
+    {
+        if(_edit is null||_loading||_exporting||_closed)return;
+        PausePlayback();
+        if(_selectedSound>=0){_edit.RemoveSound(_selectedSound);_selectedSound=-1;Changed();}
+        else if(_edit.Remove(_selectedPart))Changed();
     }
     private void UpdateMontageControls(bool enabled)
     {
         if(_tools is not null)_tools.Visibility=_edit is null?Visibility.Collapsed:Visibility.Visible;
         if(_split is not null)_split.IsEnabled=enabled&&_edit is not null&&_edit.Parts.Count<MontageEdit.MaxParts;
-        if(_delete is not null)_delete.IsEnabled=enabled&&(_edit?.Parts.Count??0)>1;
+        if(_delete is not null)_delete.IsEnabled=enabled&&(_selectedSound>=0||(_edit?.Parts.Count??0)>1);
         if(_undo is not null)_undo.IsEnabled=enabled&&(_edit?.CanUndo??false);
         if(_resetMontage is not null)_resetMontage.IsEnabled=enabled&&_edit is not null;
         if(_import is not null)_import.IsEnabled=enabled&&_edit is not null&&_edit.Sounds.Count<MontageEdit.MaxSounds;
         if(_cancel is not null)_cancel.Visibility=_exporting||_loadCancellation is not null?Visibility.Visible:Visibility.Collapsed;
-        _segments.IsEnabled=enabled;_addedTracks.IsEnabled=enabled;_trackPanel.IsEnabled=!_exporting&&!_loading&&!_closed;
+        _studioTimeline.SetEditable(enabled);_addedTracks.IsEnabled=enabled;_trackPanel.IsEnabled=!_exporting&&!_loading&&!_closed;
     }
     private async Task ImportAsync(string file)
     {
@@ -207,6 +253,6 @@ public sealed partial class AudioStudioView
     private void ReleaseMontage()
     {
         foreach(var stream in _sounds.Values)stream.Dispose();
-        _sounds.Clear();_labels.Clear();_edit=null;_montageDirty=false;_sourceDuration=0;_selectedPart=0;_playingPart=0;RefreshMontage();
+        _sounds.Clear();_labels.Clear();_edit=null;_montageDirty=false;_sourceDuration=0;_selectedPart=0;_playingPart=0;_selectedSound=-1;RefreshMontage();
     }
 }

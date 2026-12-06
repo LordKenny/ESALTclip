@@ -32,6 +32,12 @@ using (var extra = new MemoryStream())
     seek.Read(buffer.AsSpan(0,4));
     Require(Math.Abs(buffer[0]-.045f)<.001f&&Math.Abs(buffer[2]-.05f)<.001f,"live seek after cut");
 }
+var trim = new MontageEdit(10);
+Require(trim.Split(4) && trim.AddSound("music.wav", 8), "trim fixture");
+Require(trim.Trim(0,true,1) && Math.Abs(trim.Duration-9)<.001 && Math.Abs(trim.SourceTime(0)-1)<.001 && Math.Abs(trim.Sounds[0].Start-7)<.001,"left ripple trim and sound alignment");
+Require(trim.Trim(1,false,2) && Math.Abs(trim.Duration-7)<.001,"right ripple trim");
+trim.Undo(); Require(Math.Abs(trim.Duration-9)<.001,"trim undo");
+Require(!trim.Trim(0,true,3) && !trim.Trim(0,false,-1),"invalid trim rejected");
 var edit = new MontageEdit(6);
 Require(edit.Split(2) && edit.Split(4), "two precise splits");
 Require(edit.AddSound("sound.wav", 5), "sound placed on output timeline");

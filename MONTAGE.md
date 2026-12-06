@@ -12,3 +12,6 @@ Dans Bibliothèque, sélectionne un clip puis « Ouvrir le montage ». Le studio
 
 ## 0.4.1
 Montage intégré à la bibliothèque, sans fenêtre séparée. Timeline en temps de sortie, lecture audio PCM avec coupes et sons ajoutés, même mixeur. Appliquer le début et le gain des sons ajoutés via leurs contrôles. Projets temporaires, export non destructif. Le comportement de lecture WPF reste à tester sur Windows.
+
+## 0.4.2 — vraie timeline multipiste
+Pistes vidéo et audio d'origine liées aux coupes, une piste par son importé, règle graduée, playhead, zoom/ajuster, défilement horizontal et vertical, sélection, raccourcis C/Suppr/Espace/Ctrl+Z, déplacement des sons avec aimantation, poignées de coupe entrante/sortante (ripple), mute des pistes originales. Formes d'onde échantillonnées depuis le PCM réel sur un thread séparé ; aucune forme inventée. Le montage reste sur un seul clip source, sans déplacement de la vidéo ni sauvegarde de projet. Tests de trim, annulation et alignement ajoutés. Interface WPF à vérifier manuellement.
