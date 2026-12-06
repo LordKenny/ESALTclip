@@ -40,6 +40,8 @@ public sealed class AudioStudioView : UserControl
     private readonly Button _pause = new();
     private readonly Button _stop = new();
     private Button? _exportButton;
+    private Button? _montageButton;
+    private bool _montageOpen;
     private Button? _closeClipButton;
     private CancellationTokenSource? _exportCancellation;
     private Task? _exportTask;
@@ -815,6 +817,8 @@ public sealed class AudioStudioView : UserControl
             await _exportTask;
         });
         mixerHeader.Children.Add(_exportButton);
+        _montageButton = MakeButton("Ouvrir le montage", (_, _) => OpenMontage());
+        mixerHeader.Children.Add(_montageButton);
         DockPanel.SetDock(mixerHeader, Dock.Top);
         mixer.Children.Add(mixerHeader);
 
@@ -899,7 +903,32 @@ public sealed class AudioStudioView : UserControl
         }
     }
 
-    internal bool BlocksSoftwareUpdate => _loading || _exporting || _clipPath is not null;
+    internal bool BlocksSoftwareUpdate => _loading || _exporting || _montageOpen || _clipPath is not null;
+
+    private void OpenMontage()
+    {
+        if (_montageOpen || _loading || _exporting || !_ready || _clipPath is null || _cacheDirectory is null) return;
+        PausePlayback();
+        SavePreferences();
+        _montageOpen = true;
+        try
+        {
+            var inputs = _tracks.Select(t => new ClipForge.Editor.SourceTrack(
+                Path.Combine(_cacheDirectory, $"track_{t.Index}.pcm"), t.Gain)).ToArray();
+            var editor = new ClipForge.Editor.MontageWindow(_clipPath, _duration, inputs)
+            {
+                Owner = Window.GetWindow(this)
+            };
+            editor.ShowDialog();
+        }
+        catch (Exception ex) { _status.Text = "Montage indisponible : " + ex.Message; }
+        finally
+        {
+            _montageOpen = false;
+            if (_active && !_closed) RefreshLibrary();
+            UpdateButtons();
+        }
+    }
 
     public async Task CloseForShutdownAsync()
     {
@@ -1707,6 +1736,7 @@ public sealed class AudioStudioView : UserControl
         _timeline.IsEnabled = _ready;
         if (_closeClipButton is not null) _closeClipButton.IsEnabled = _clipPath is not null && !_loading && !_exporting && !_closed;
         if (_exportButton is not null) _exportButton.IsEnabled = _ready && !_exporting && !_closed && _tracks.Count > 0;
+        if (_montageButton is not null) _montageButton.IsEnabled = _ready && !_loading && !_exporting && !_closed && !_montageOpen;
     }
 
     private void DisposeOutput()

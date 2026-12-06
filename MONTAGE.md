@@ -1,0 +1,11 @@
+# ESALT Clip 0.4.0 — montage simple
+
+Dans Bibliothèque, sélectionne un clip puis « Ouvrir le montage ». Le studio audio existant reste disponible. La nouvelle fenêtre comprend un lecteur, une timeline, des segments vidéo sélectionnables, une piste de repères audio, un inspecteur et des actions.
+- Positionne le curseur, scinde aux deux bornes du passage à enlever, sélectionne le segment et supprime-le.
+- Ajoute jusqu'à 8 fichiers audio, positionnés en secondes sur le montage. Applique une position ou un volume modifié. Les sons démarrant après un segment retiré se décalent automatiquement.
+- Annuler restaure le montage précédent, Réinitialiser revient au clip initial.
+- Le lecteur source permet de parcourir les segments retenus. Le son original du fichier y est audible ; pour écouter le mix actuel et les sons ajoutés, génère l'aperçu complet.
+- L'export MP4 réencode la vidéo en H.264 (libx264) et mixe en AAC les pistes PCM du studio et les sons importés. Il ne remplace jamais un fichier existant. Les fichiers d'origine et pistes séparées sont conservés.
+- Le rendu est annulable ; les aperçus temporaires sont nettoyés à la fermeture. Pas de sauvegarde de projet de montage dans cette première version. Les réglages de mixage habituels restent enregistrés par le studio.
+- Les limites de la première version : un clip source, coupes simples, sons supplémentaires, pas d'effets vidéo, pas de transitions ni de montage multipiste vidéo. Le lecteur source n'est pas le mix final ; celui-ci est rendu à la demande. FFmpeg compatible avec libx264 est requis.
+- Tests automatiques : modèle de coupe, déplacement des sons, annulation et export réel de fichiers de test via FFmpeg. Interface, décodage WPF, navigation et lecture restent à valider sur Windows.
