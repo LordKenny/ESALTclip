@@ -11,7 +11,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace ClipForge;
 
-public sealed class AudioStudioView : UserControl
+public sealed partial class AudioStudioView : UserControl
 {
     // All colors below are fixed theme constants. Reuse immutable brushes.
     private static readonly Dictionary<string, Brush> ThemeBrushes = new(StringComparer.Ordinal);
@@ -40,8 +40,7 @@ public sealed class AudioStudioView : UserControl
     private readonly Button _pause = new();
     private readonly Button _stop = new();
     private Button? _exportButton;
-    private Button? _montageButton;
-    private bool _montageOpen;
+
     private Button? _closeClipButton;
     private CancellationTokenSource? _exportCancellation;
     private Task? _exportTask;
@@ -509,6 +508,7 @@ public sealed class AudioStudioView : UserControl
 
             _ready = true;
             _position = 0;
+            InitMontage();
 
             _updatingTimeline = true;
             _timeline.Maximum = _duration;
@@ -527,9 +527,8 @@ public sealed class AudioStudioView : UserControl
 
         _video.MediaEnded += (_, _) =>
         {
-            if (!_ready)
-                return;
-
+            if (!_ready || !_playing) return;
+            if (_edit is not null && _output is not null && PlaybackPosition() < _duration - .15) return;
             PausePlayback();
 
             _position = _duration;
@@ -640,6 +639,13 @@ public sealed class AudioStudioView : UserControl
 
             if (_library.SelectedItem is ClipEntry entry)
             {
+                if (!ConfirmDiscard())
+                {
+                    _refreshingLibrary = true;
+                    try { _library.SelectedItem = (_library.ItemsSource as IEnumerable<ClipEntry>)?.FirstOrDefault(c => c.FilePath == _clipPath); }
+                    finally { _refreshingLibrary = false; }
+                    return;
+                }
                 _loadTask = LoadClipAsync(entry.FilePath);
                 await _loadTask;
             }
@@ -767,7 +773,7 @@ public sealed class AudioStudioView : UserControl
         buttons.Children.Add(_stop);
         _closeClipButton = MakeButton("Fermer le clip", (_, _) =>
         {
-            if (_loading || _exporting || _closed) return;
+            if (_loading || _exporting || _closed || !ConfirmDiscard()) return;
             ReleaseClip();
             _library.SelectedItem = null;
             _status.Text = "Lecteur libéré. Sélectionne un clip.";
@@ -782,6 +788,7 @@ public sealed class AudioStudioView : UserControl
 
         buttons.Children.Add(_time);
         playback.Children.Add(buttons);
+        playback.Children.Add(BuildMontagePanel());
 
         Grid.SetRow(playback, 2);
         main.Children.Add(playback);
@@ -810,15 +817,15 @@ public sealed class AudioStudioView : UserControl
         reset.Background = ColorBrush("#252D3E");
         mixerHeader.Children.Add(reset);
 
-        _exportButton = MakeButton("Exporter le MP4 mixé", async (_, _) =>
+        _exportButton = MakeButton("Exporter MP4", async (_, _) =>
         {
             if (_exporting || !_ready || _closed) return;
-            _exportTask = ExportMixAsync();
+            _exportTask = ExportMontageAsync();
             await _exportTask;
         });
         mixerHeader.Children.Add(_exportButton);
-        _montageButton = MakeButton("Ouvrir le montage", (_, _) => OpenMontage());
-        mixerHeader.Children.Add(_montageButton);
+        mixerHeader.Children.Add(CreateImportButton());
+        mixerHeader.Children.Add(CreateCancelButton());
         DockPanel.SetDock(mixerHeader, Dock.Top);
         mixer.Children.Add(mixerHeader);
 
@@ -826,7 +833,7 @@ public sealed class AudioStudioView : UserControl
         {
             VerticalScrollBarVisibility =
                 ScrollBarVisibility.Auto,
-            Content = _trackPanel,
+            Content = CombinedTracks(),
             Margin = new Thickness(12, 0, 12, 12)
         };
 
@@ -903,32 +910,7 @@ public sealed class AudioStudioView : UserControl
         }
     }
 
-    internal bool BlocksSoftwareUpdate => _loading || _exporting || _montageOpen || _clipPath is not null;
-
-    private void OpenMontage()
-    {
-        if (_montageOpen || _loading || _exporting || !_ready || _clipPath is null || _cacheDirectory is null) return;
-        PausePlayback();
-        SavePreferences();
-        _montageOpen = true;
-        try
-        {
-            var inputs = _tracks.Select(t => new ClipForge.Editor.SourceTrack(
-                Path.Combine(_cacheDirectory, $"track_{t.Index}.pcm"), t.Gain)).ToArray();
-            var editor = new ClipForge.Editor.MontageWindow(_clipPath, _duration, inputs)
-            {
-                Owner = Window.GetWindow(this)
-            };
-            editor.ShowDialog();
-        }
-        catch (Exception ex) { _status.Text = "Montage indisponible : " + ex.Message; }
-        finally
-        {
-            _montageOpen = false;
-            if (_active && !_closed) RefreshLibrary();
-            UpdateButtons();
-        }
-    }
+    internal bool BlocksSoftwareUpdate => _loading || _exporting || _clipPath is not null;
 
     public async Task CloseForShutdownAsync()
     {
@@ -994,7 +976,7 @@ public sealed class AudioStudioView : UserControl
 
     private static async Task<string> RunToolAsync(
         string tool,
-        IEnumerable<string> arguments, CancellationToken token)
+        IEnumerable<string> arguments, CancellationToken token, TimeSpan? timeout = null)
     {
         var info = new ProcessStartInfo
         {
@@ -1021,7 +1003,7 @@ public sealed class AudioStudioView : UserControl
         try
         {
             await process.WaitForExitAsync(token)
-                .WaitAsync(TimeSpan.FromMinutes(3));
+                .WaitAsync(timeout ?? TimeSpan.FromMinutes(3));
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
@@ -1525,7 +1507,7 @@ public sealed class AudioStudioView : UserControl
 
     private void PlayPlayback()
     {
-        if (!_active || _closed || !_ready || _playing)
+        if (!_active || _closed || !_ready || _playing || _loading || _exporting)
             return;
 
         try
@@ -1535,37 +1517,22 @@ public sealed class AudioStudioView : UserControl
 
             DisposeOutput();
 
-            _video.Position =
-                TimeSpan.FromSeconds(_position);
-
-            if (_tracks.Count > 0)
+            _video.Position = TimeSpan.FromSeconds(SourceTime(_position));
+            _playingPart = _edit?.Locate(_position).Index ?? 0;
+            if (_edit is not null || _tracks.Count > 0)
             {
-                long offset = (long)(
-                    _position * 48000) * 8;
-
-                foreach (var track in _tracks)
+                ISampleProvider mixer;
+                if (_edit is not null) mixer = NewMontageMixer();
+                else
                 {
-                    track.Stream.Position = Math.Min(
-                        offset,
-                        track.Stream.Length);
+                    foreach (var t in _tracks) t.Stream.Position = Math.Min((long)(_position * 48000) * 8, t.Stream.Length);
+                    mixer = new LiveMixer(_tracks);
                 }
-
-                var mixer = new LiveMixer(_tracks);
-
-                _output = new WaveOut
-                {
-                    BufferMilliseconds = 40,
-                    NumberOfBuffers = 2
-                };
-
-                _output.Init(
-                    new SampleToWaveProvider(mixer));
-
+                _output = new WaveOut { BufferMilliseconds = 40, NumberOfBuffers = 2 };
+                _output.Init(new SampleToWaveProvider(mixer));
                 _audioStart = _position;
-
                 _output.Play();
             }
-
             _video.Play();
 
             _playing = true;
@@ -1612,8 +1579,7 @@ public sealed class AudioStudioView : UserControl
         DisposeOutput();
 
         _video.Pause();
-        _video.Position =
-            TimeSpan.FromSeconds(_position);
+        _video.Position = TimeSpan.FromSeconds(SourceTime(_position));
 
         UpdateTime();
         UpdateButtons();
@@ -1631,8 +1597,7 @@ public sealed class AudioStudioView : UserControl
         _position = Math.Clamp(
             position, 0, _duration);
 
-        _video.Position =
-            TimeSpan.FromSeconds(_position);
+        _video.Position = TimeSpan.FromSeconds(SourceTime(_position));
 
         UpdateTime();
 
@@ -1660,23 +1625,19 @@ public sealed class AudioStudioView : UserControl
                 return;
             }
 
-            if (_output is not null &&
-                DateTime.UtcNow - _lastSync >
-                    TimeSpan.FromSeconds(1))
+            if (_output is not null)
             {
-                double difference = Math.Abs(
-                    _video.Position.TotalSeconds -
-                    _position);
-
-                if (difference > 0.30)
+                int part = _edit?.Locate(_position).Index ?? 0;
+                double target = SourceTime(_position);
+                bool cut = part != _playingPart;
+                if (cut || DateTime.UtcNow - _lastSync > TimeSpan.FromSeconds(1))
                 {
-                    _video.Position =
-                        TimeSpan.FromSeconds(_position);
+                    if (cut || Math.Abs(_video.Position.TotalSeconds - target) > .25)
+                        _video.Position = TimeSpan.FromSeconds(target);
+                    _playingPart = part;
+                    _lastSync = DateTime.UtcNow;
                 }
-
-                _lastSync = DateTime.UtcNow;
             }
-
             UpdateTime();
         }
         catch (Exception ex)
@@ -1730,13 +1691,14 @@ public sealed class AudioStudioView : UserControl
         bool needsTimer = _active && !_closed && _ready && _playing;
         if (needsTimer && !_timer.IsEnabled) _timer.Start();
         else if (!needsTimer && _timer.IsEnabled) _timer.Stop();
-        _play.IsEnabled = _ready && !_playing;
-        _pause.IsEnabled = _ready && _playing;
-        _stop.IsEnabled = _ready;
-        _timeline.IsEnabled = _ready;
+        bool canEdit = _ready && !_loading && !_exporting && !_closed;
+        _play.IsEnabled = canEdit && !_playing;
+        _pause.IsEnabled = canEdit && _playing;
+        _stop.IsEnabled = canEdit;
+        _timeline.IsEnabled = canEdit;
         if (_closeClipButton is not null) _closeClipButton.IsEnabled = _clipPath is not null && !_loading && !_exporting && !_closed;
-        if (_exportButton is not null) _exportButton.IsEnabled = _ready && !_exporting && !_closed && _tracks.Count > 0;
-        if (_montageButton is not null) _montageButton.IsEnabled = _ready && !_loading && !_exporting && !_closed && !_montageOpen;
+        if (_exportButton is not null) _exportButton.IsEnabled = canEdit && _edit is not null;
+        UpdateMontageControls(canEdit);
     }
 
     private void DisposeOutput()
@@ -1769,6 +1731,7 @@ public sealed class AudioStudioView : UserControl
 
         _video.Close();
         _video.Source = null;
+        ReleaseMontage();
 
         foreach (var track in _tracks)
             track.Dispose();

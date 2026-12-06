@@ -8,7 +8,7 @@ internal sealed record VideoPart(double Start, double End)
     internal double Length => End - Start;
 }
 
-internal sealed record SoundLayer(string File, double Start, double Gain);
+internal sealed record SoundLayer(string File, double Start, double Gain, bool RawPcm = false);
 internal sealed record SourceTrack(string File, double Gain);
 
 internal sealed class MontageEdit
@@ -184,6 +184,7 @@ internal static class MontageRender
         for (int i = 0; i < sounds.Count; i++)
         {
             var s = sounds[i];
+            if (s.RawPcm) args.AddRange(["-f", "f32le", "-ar", "48000", "-ac", "2"]);
             args.AddRange(["-i", s.File]);
             int input = tracks.Count + 1 + i;
             long delay = (long)Math.Round(s.Start * 1000);

@@ -18,6 +18,20 @@ static async Task<string> Run(string command, params string[] arguments)
     if (p.ExitCode != 0) throw new Exception(await stderr);
     return await stdout;
 }
+using (var raw = new MemoryStream())
+using (var extra = new MemoryStream())
+{
+    using (var w=new BinaryWriter(raw,System.Text.Encoding.UTF8,true))
+        for(int i=0;i<12;i++){w.Write(i*.01f);w.Write(i*.01f);}
+    using (var w=new BinaryWriter(extra,System.Text.Encoding.UTF8,true))
+        for(int i=0;i<2;i++){w.Write(.2f);w.Write(.2f);}
+    var mix=new MontagePcmMixer([new(0,4/48000.0),new(8/48000.0,12/48000.0)],[new(raw,()=>1f)],[new(extra,4,()=>1f)],0);
+    float[] buffer=new float[16];mix.Read(buffer);
+    Require(Math.Abs(buffer[6]-.03f)<.001f&&Math.Abs(buffer[8]-.28f)<.001f&&Math.Abs(buffer[10]-.29f)<.001f&&Math.Abs(buffer[12]-.10f)<.001f,"live audio skips cut and places sound at the correct frame");
+    var seek=new MontagePcmMixer([new(0,4/48000.0),new(8/48000.0,12/48000.0)],[new(raw,()=>.5f)],[],5/48000.0);
+    seek.Read(buffer.AsSpan(0,4));
+    Require(Math.Abs(buffer[0]-.045f)<.001f&&Math.Abs(buffer[2]-.05f)<.001f,"live seek after cut");
+}
 var edit = new MontageEdit(6);
 Require(edit.Split(2) && edit.Split(4), "two precise splits");
 Require(edit.AddSound("sound.wav", 5), "sound placed on output timeline");
@@ -44,6 +58,9 @@ try
     Require(streams.Any(s=>s.GetProperty("codec_type").GetString()=="video") && streams.Any(s=>s.GetProperty("codec_type").GetString()=="audio"), "real MP4 contains video and mixed audio");
     double duration = double.Parse(json.RootElement.GetProperty("format").GetProperty("duration").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
     Require(Math.Abs(duration-4)<.15,"exported duration reflects cut");
+    string rawResult=Path.Combine(root,"raw-result.mp4");
+    await Run("ffmpeg",MontageRender.Build(source,[new(pcm,.5)],edit.Parts,[new(pcm,1,.25,true)],rawResult).ToArray());
+    Require(new FileInfo(rawResult).Length>0,"export of decoded PCM sound");
     string silent=Path.Combine(root,"silent.mp4");
     await Run("ffmpeg", MontageRender.Build(source, [], [new(0,2)], [], silent, true).ToArray());
     Require(new FileInfo(silent).Length>0,"preview works with silent input");

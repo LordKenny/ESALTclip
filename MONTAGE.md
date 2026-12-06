@@ -9,3 +9,6 @@ Dans Bibliothèque, sélectionne un clip puis « Ouvrir le montage ». Le studio
 - Le rendu est annulable ; les aperçus temporaires sont nettoyés à la fermeture. Pas de sauvegarde de projet de montage dans cette première version. Les réglages de mixage habituels restent enregistrés par le studio.
 - Les limites de la première version : un clip source, coupes simples, sons supplémentaires, pas d'effets vidéo, pas de transitions ni de montage multipiste vidéo. Le lecteur source n'est pas le mix final ; celui-ci est rendu à la demande. FFmpeg compatible avec libx264 est requis.
 - Tests automatiques : modèle de coupe, déplacement des sons, annulation et export réel de fichiers de test via FFmpeg. Interface, décodage WPF, navigation et lecture restent à valider sur Windows.
+
+## 0.4.1
+Montage intégré à la bibliothèque, sans fenêtre séparée. Timeline en temps de sortie, lecture audio PCM avec coupes et sons ajoutés, même mixeur. Appliquer le début et le gain des sons ajoutés via leurs contrôles. Projets temporaires, export non destructif. Le comportement de lecture WPF reste à tester sur Windows.
