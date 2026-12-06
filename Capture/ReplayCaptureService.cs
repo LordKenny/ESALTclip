@@ -89,28 +89,13 @@ public sealed class ReplayCaptureService
                 source.WaveFormat.SampleRate, 2);
         }
 
+        public int Read(float[] buffer, int offset, int count) =>
+            Read(buffer.AsSpan(offset, count));
+
         public int Read(Span<float> buffer)
         {
-            float[] temp = System.Buffers.ArrayPool<float>
-                .Shared.Rent(buffer.Length);
-
-            try
-            {
-                int read = Read(temp, 0, buffer.Length);
-                temp.AsSpan(0, read).CopyTo(buffer);
-                return read;
-            }
-            finally
-            {
-                System.Buffers.ArrayPool<float>
-                    .Shared.Return(temp);
-            }
-        }
-
-        public int Read(float[] buffer, int offset, int count)
-        {
             int channels = _source.WaveFormat.Channels;
-            int frames = count / 2;
+            int frames = buffer.Length / 2;
             int required = frames * channels;
 
             if (_buffer.Length < required)
@@ -147,10 +132,10 @@ public sealed class ReplayCaptureService
                     right += _buffer[start + 7] * 0.707f;
                 }
 
-                buffer[offset + i * 2] =
+                buffer[i * 2] =
                     Math.Clamp(left, -1f, 1f);
 
-                buffer[offset + i * 2 + 1] =
+                buffer[i * 2 + 1] =
                     Math.Clamp(right, -1f, 1f);
             }
 
@@ -523,7 +508,7 @@ public sealed class ReplayCaptureService
 
                 foreach (var source in _inputs)
                 {
-                    Array.Clear(input);
+                    // Only the samples actually returned by Read are mixed.
                     TrimEndpointBuffer(source);
 
                     int read = source.Samples.Read(input.AsSpan(0, sampleCount));
@@ -571,10 +556,10 @@ public sealed class ReplayCaptureService
         if (_directory is null)
             return [];
 
-        return Directory.GetFiles(
-                _directory, "segment_*.ts")
-            .OrderBy(f => f)
-            .ToArray();
+        var files = Directory.GetFiles(_directory, "segment_*.ts");
+        // Segment names contain fixed-width numeric indices; ordinal order is chronological.
+        Array.Sort(files, StringComparer.Ordinal);
+        return files;
     }
 
     private async Task CleanupLoopAsync(
@@ -583,6 +568,7 @@ public sealed class ReplayCaptureService
         try
         {
             int diskCheck = 0;
+            int keep = (int)Math.Ceiling(_seconds / 2.0) + 2;
             while (!token.IsCancellationRequested)
             {
                 await Task.Delay(1000, token);
@@ -592,15 +578,12 @@ public sealed class ReplayCaptureService
                     var files = GetSegments();
                     _hasBufferedClip = files.Length >= 2;
 
-                    int keep =
-                        (int)Math.Ceiling(_seconds / 2.0) + 2;
-
-                    foreach (var file in files.Take(
-                                 Math.Max(0, files.Length - keep)))
+                    int expired = Math.Max(0, files.Length - keep);
+                    for (int i = 0; i < expired; i++)
                     {
                         try
                         {
-                            File.Delete(file);
+                            File.Delete(files[i]);
                         }
                         catch (IOException) { }
                         catch (UnauthorizedAccessException ex) { Debug.WriteLine(ex); }
@@ -663,21 +646,19 @@ public sealed class ReplayCaptureService
                 int count =
                     (int)Math.Ceiling(_seconds / 2.0);
 
-                var selected = files
-                    .Take(Math.Max(0, files.Length - 1))
-                    .TakeLast(count)
-                    .ToArray();
+                int completed = Math.Max(0, files.Length - 1);
+                int start = Math.Max(0, completed - count);
 
-                if (selected.Length == 0)
+                if (start == completed)
                 {
                     throw new InvalidOperationException(
                         "Le tampon est encore vide.");
                 }
 
-                foreach (var file in selected)
+                for (int i = start; i < completed; i++)
                 {
-                    string name =
-                        Path.GetFileName(file);
+                    string file = files[i];
+                    string name = Path.GetFileName(file);
 
                     SnapshotSegment(file, Path.Combine(exportDirectory, name));
 
