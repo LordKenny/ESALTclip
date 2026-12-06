@@ -57,6 +57,11 @@ public partial class MainWindow : Window
 
         InitializeMotion();
         InitializeUpdates();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized && !_shutdownInProgress)
+                UpdateReplayControls();
+        };
         RefreshAudioDevices();
     }
 
@@ -128,7 +133,7 @@ public partial class MainWindow : Window
             await SetReplayEnabledAsync(false);
             SetReplayStatus("Replay interrompu. Relance-le depuis Capture. " + reason, Brushes.OrangeRed);
         }
-        else if (_replayExpected)
+        else if (_replayExpected && WindowState != WindowState.Minimized)
         {
             UpdateReplayControls();
         }
