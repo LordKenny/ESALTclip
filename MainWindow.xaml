@@ -411,6 +411,13 @@
         <Grid x:Name="HomePage">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="HomeCards" Margin="0,0,4,4">
+              <Border x:Name="UpdateHomeCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                  <TextBlock Text="MISE À JOUR DISPONIBLE" Style="{StaticResource Eyebrow}"/>
+                  <TextBlock x:Name="UpdateHomeText" FontSize="18" FontWeight="SemiBold" Margin="0,6,0,8"/>
+                  <Button Content="Voir la mise à jour" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="ShowUpdates_Click"/>
+                </StackPanel>
+              </Border>
               <Border CornerRadius="16" BorderBrush="#4E3D78" BorderThickness="1" Padding="24" Margin="0,0,0,16" ClipToBounds="True">
                 <Border.Background>
                   <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -754,6 +761,26 @@
                         </StackPanel>
                       </Border>
                       <TextBlock Text="Les animations respectent également les préférences d’accessibilité Windows. Enregistre les paramètres pour conserver tes choix." Style="{StaticResource Description}" FontSize="11" Margin="0,16,0,0"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="UpdatesTab" Header="Mises à jour">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,8,8">
+                  <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                      <TextBlock Text="MISES À JOUR / ESALT" Style="{StaticResource Eyebrow}"/>
+                      <TextBlock x:Name="UpdateCurrentVersion" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,6"/>
+                      <TextBlock Text="Recherche silencieuse. Aucun téléchargement, arrêt de capture ou redémarrage automatique." Style="{StaticResource Description}" Margin="0,0,0,15"/>
+                      <CheckBox x:Name="AutoUpdateCheckBox" Content="Rechercher automatiquement les mises à jour" Margin="0,0,0,12"/>
+                      <TextBlock x:Name="UpdateStatus" Text="Recherche non effectuée." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                      <WrapPanel>
+                        <Button x:Name="CheckUpdateButton" Content="Rechercher" Style="{StaticResource SecondaryButton}" Click="CheckUpdates_Click" Margin="0,0,8,8"/>
+                        <Button x:Name="OpenUpdateButton" Content="Télécharger sur GitHub" Style="{StaticResource PrimaryButton}" Click="OpenUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="UpdateNotes" TextWrapping="Wrap" Foreground="#C4B5FD" Margin="0,8,0,0"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>

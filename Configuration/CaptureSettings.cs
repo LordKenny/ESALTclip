@@ -5,6 +5,7 @@ namespace ClipForge.Configuration;
 
 public sealed class CaptureSettings
 {
+    public bool AutoCheckUpdates { get; set; } = true;
     public bool MenuAnimationsEnabled { get; set; } = true;
     public bool StartupAnimationEnabled { get; set; } = true;
     public string CaptureSourceKey { get; set; } = "gpu";

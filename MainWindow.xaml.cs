@@ -55,6 +55,7 @@ public partial class MainWindow : Window
         ];
 
         InitializeMotion();
+        InitializeUpdates();
         RefreshAudioDevices();
     }
 
