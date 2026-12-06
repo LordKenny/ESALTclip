@@ -241,7 +241,8 @@ public sealed class ReplayCaptureService
         CaptureDiagnostics.Write($"Source={target.Label}; HWND/HMONITOR={target.Handle.ToInt64()}; FPS={fps}; EncoderPreference={settings.Encoder}; MultiTrack={settings.SeparateApplicationAudio}");
         ActiveEncoder = await VideoEncoder.SelectAsync(settings.Encoder, fps, "native", settings.Quality, replay: true, target: target);
 
-        CaptureDiagnostics.Write("Selected encoder: " + ActiveEncoder.Description);
+        fps=ActiveEncoder.EffectiveFps(fps);
+        CaptureDiagnostics.Write("Selected encoder: " + ActiveEncoder.Description + $"; effective FPS={fps}");
         lock (_logLock) _lastError = "";
         _hasBufferedClip = false;
 
@@ -602,6 +603,9 @@ public sealed class ReplayCaptureService
         try
         {
             int diskCheck = 0;
+            bool guard=ActiveEncoder is {SafeMode:true} || ActiveEncoder?.Codec=="h264_amf";
+            string? lastCompleted=null;
+            long lastAdvance=Environment.TickCount64;
             while (!token.IsCancellationRequested)
             {
                 await Task.Delay(1000, token);
@@ -610,6 +614,21 @@ public sealed class ReplayCaptureService
                 {
                     var files = GetSegments();
                     _hasBufferedClip = files.Length >= 2;
+                    if(guard)
+                    {
+                        string? completed=files.Length>=2?files[^2]:null;
+                        if(completed is not null&&completed!=lastCompleted)
+                        {
+                            lastCompleted=completed;lastAdvance=Environment.TickCount64;
+                        }
+                        if(AmdReplayHealth.IsStalled(Environment.TickCount64,lastAdvance))
+                        {
+                            _hasBufferedClip=false;
+                            const string reason="AMD/compatibilité : aucun nouveau segment complet depuis 12 secondes. Essaie le mode AMD compatibilité ou la source GDI en fenêtré sans bordure.";
+                            AppendError(reason);CaptureDiagnostics.Write(reason);
+                            return;
+                        }
+                    }
 
                     int keep =
                         (int)Math.Ceiling(_seconds / 2.0) + 2;

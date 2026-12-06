@@ -794,10 +794,11 @@
                           <ComboBoxItem Content="Automatique (recommandé)" Tag="auto"/>
                           <ComboBoxItem Content="NVIDIA NVENC" Tag="nvenc"/>
                           <ComboBoxItem Content="AMD AMF" Tag="amf"/>
+                          <ComboBoxItem Content="AMD compatibilité (720p / 30 FPS)" Tag="amf-safe"/>
                           <ComboBoxItem Content="Intel Quick Sync" Tag="qsv"/>
                           <ComboBoxItem Content="CPU (x264)" Tag="cpu"/>
                         </ComboBox>
-                        <TextBlock Text="Auto teste les encodeurs matériels puis le CPU si nécessaire. Le CPU peut réduire les FPS. Enregistre pour appliquer les changements." Foreground="#9CA5B8" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <TextBlock Text="Auto teste les encodeurs matériels puis le CPU. Si AMD fige les clips, essaie AMD compatibilité (720p/30 FPS max), puis la source GDI en fenêtré sans bordure. Le CPU peut réduire les FPS. Enregistre pour appliquer." Foreground="#9CA5B8" TextWrapping="Wrap" Margin="0,0,0,12"/>
                       </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}" Grid.Column="2" Margin="0" VerticalAlignment="Top">

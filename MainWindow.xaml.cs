@@ -1292,7 +1292,7 @@ public partial class MainWindow : Window
         bool cs2 = source.ProcessName.Equals("cs2", StringComparison.OrdinalIgnoreCase) || source.Key.StartsWith("window:cs2|", StringComparison.OrdinalIgnoreCase);
         string message = cs2
             ? "CS2 : la capture de jeu par injection n'est pas compatible avec le mode de confiance. ESALT n'injecte rien. Si la fenêtre est noire, utilise l'écran GPU direct en mode fenêtré sans bordure. Ne désactive pas le mode de confiance."
-            : source.Gpu ? "Capture GPU directe : recommandée pour les jeux." : "Windows Graphics Capture (D3D11) : GPU direct si compatible. Les fenêtres minimisées ou protégées peuvent ne pas être capturables.";
+            : source.SoftwareDesktop ? "GDI : capture de l’écran principal entier, prévue pour les jeux fenêtrés/sans bordure. Peut afficher un écran noir en plein écran exclusif." : source.Gpu ? "Capture GPU directe : recommandée pour les jeux." : "Windows Graphics Capture (D3D11) : GPU direct si compatible. Les fenêtres minimisées ou protégées peuvent ne pas être capturables.";
         CaptureSourceWarning.Text = message;
         if (cs2 && alert) MessageBox.Show(this, message, "ESALT Clip — Counter-Strike 2", MessageBoxButton.OK, MessageBoxImage.Warning);
     }

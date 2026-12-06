@@ -4,16 +4,17 @@ using ClipForge.Helpers;
 
 namespace ClipForge.Capture;
 
-internal sealed record EncoderProfile(string Codec, string Name, bool Direct, string? Filter)
+internal sealed record EncoderProfile(string Codec, string Name, bool Direct, string? Filter, bool SafeMode = false)
 {
     public bool IsSoftware => Codec == "libx264";
-    public string Description => Name + (Direct ? " · GPU direct" : IsSoftware ? " · CPU" : " · transfert mémoire");
+    public string Description => Name + (Direct ? " · GPU direct" : IsSoftware ? " · CPU" : " · transfert mémoire") + (SafeMode ? " · compatibilité 720p/30 FPS max" : "");
+    public int EffectiveFps(int requested) => SafeMode ? Math.Min(requested,30) : requested;
 
     public IEnumerable<string> Arguments(int fps, int quality, bool replay, CaptureTarget target)
     {
         quality = Math.Clamp(quality, 15, 35);
         var args = new List<string>();
-        if (target.Gpu && Filter is not null) args.AddRange(["-vf", Filter]);
+        if ((target.Gpu || target.SoftwareDesktop) && Filter is not null) args.AddRange(["-vf", Filter]);
         args.AddRange(["-c:v", Codec]);
         switch (Codec)
         {
@@ -33,6 +34,7 @@ internal sealed record EncoderProfile(string Codec, string Name, bool Direct, st
                 break;
             case "libx264":
                 args.AddRange(["-preset", "ultrafast", "-tune", "zerolatency", "-crf", quality.ToString(), "-bf", "0"]);
+                if(SafeMode)args.AddRange(["-threads:v","2"]);
                 break;
             default:
                 throw new InvalidOperationException("Encodeur inconnu.");
@@ -51,10 +53,31 @@ internal sealed record EncoderProfile(string Codec, string Name, bool Direct, st
 
 internal static class VideoEncoder
 {
-    public static string Normalize(string? preference) => preference is "nvenc" or "amf" or "qsv" or "cpu" ? preference : "auto";
+    public static string Normalize(string? preference) => preference is "nvenc" or "amf" or "amf-safe" or "qsv" or "cpu" ? preference : "auto";
 
     private static IEnumerable<EncoderProfile> Candidates(string preference, string resolution, CaptureTarget target)
     {
+        // The compatibility path is opt-in. The selected source is preserved.
+        if(Normalize(preference)=="amf-safe" || target.SoftwareDesktop)
+        {
+            // Software scaling is deliberate: old Vega/D3D11 drivers may reject
+            // GPU conversion. Never upscale; preserve aspect ratio and even sizes.
+            string transfer=target.SoftwareDesktop?"":"hwdownload,format=bgra,";
+            string scale=transfer+"scale=w='min(iw,1280)':h='min(ih,720)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+            var safe=new EncoderProfile[]{
+                new("h264_amf","AMD AMF",false,scale+",format=nv12",true),
+                new("libx264","x264 secours",false,scale+",format=yuv420p",true)
+            };
+            // GDI is deliberately a compatibility-only source. Explicit choices
+            // other than AMF / CPU stay explicit rather than silently switching.
+            if(target.SoftwareDesktop && Normalize(preference) is "nvenc" or "qsv")
+                throw new InvalidOperationException("Pour l’écran GDI, sélectionne AMD compatibilité, AMD AMF ou CPU.");
+            return Normalize(preference) switch {
+                "cpu"=>safe.Where(p=>p.IsSoftware),
+                "amf"=>safe.Where(p=>!p.IsSoftware),
+                _=>safe
+            };
+        }
         // Keep the verified native WGC path; no D3D11 conversion for WGC.
         bool native = !target.Gpu || resolution is not ("720" or "1080" or "1440");
         // Both Desktop Duplication and WGC produce D3D11 hardware frames.
@@ -90,16 +113,20 @@ internal static class VideoEncoder
         var failures = new List<string>();
         foreach (var profile in Candidates(preference, resolution, target))
         {
+            int effective=profile.EffectiveFps(fps);
+            bool sustained=profile.Codec=="h264_amf"||profile.SafeMode;
+            int frames=sustained?effective*3:8;
             var args = new List<string>
             {
                 "-hide_banner", "-nostdin", "-loglevel", "error", "-abort_on", "empty_output",
                 
             };
-            args.AddRange(target.Arguments(fps));
-            args.AddRange(target.VideoMappingArguments(fps, profile.Filter));
-            args.AddRange(profile.Arguments(fps, quality, replay, target));
-            args.AddRange(["-an", "-frames:v", "8", "-f", "null", "-"]);
-            string? error = await ProbeAsync(ffmpeg, args);
+            args.AddRange(target.Arguments(effective));
+            args.AddRange(target.VideoMappingArguments(effective, profile.Filter));
+            args.AddRange(profile.Arguments(effective, quality, replay, target));
+            if(sustained)args.AddRange(["-nostats","-progress","pipe:1"]);
+            args.AddRange(["-an", "-frames:v", frames.ToString(), "-f", "null", "-"]);
+            string? error = await ProbeAsync(ffmpeg, args, sustained?frames:0);
             if (error is null) return profile;
             failures.Add($"{profile.Description} : {error}");
             Debug.WriteLine(failures[^1]);
@@ -107,7 +134,7 @@ internal static class VideoEncoder
         throw new InvalidOperationException("Aucun encodeur utilisable. Vérifie FFmpeg, les pilotes et l’écran actif.\n" + string.Join("\n", failures));
     }
 
-    private static async Task<string?> ProbeAsync(string ffmpeg, IEnumerable<string> args)
+    private static async Task<string?> ProbeAsync(string ffmpeg, IEnumerable<string> args,int expectedFrames)
     {
         var info = new ProcessStartInfo
         {
@@ -116,6 +143,7 @@ internal static class VideoEncoder
         };
         foreach (string arg in args) info.ArgumentList.Add(arg);
         CaptureDiagnostics.Command("Encoder probe", info);
+        var elapsed=Stopwatch.StartNew();
         using var process = Process.Start(info) ?? throw new InvalidOperationException("FFmpeg ne démarre pas.");
         var stderr = process.StandardError.ReadToEndAsync();
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -131,9 +159,18 @@ internal static class VideoEncoder
             return "délai de test dépassé";
         }
         string error = (await stderr).Trim();
-        await stdout;
-        CaptureDiagnostics.Write($"Probe exit={process.ExitCode}; {error}");
-        if (process.ExitCode == 0) return null;
+        string progress=await stdout;
+        CaptureDiagnostics.Write($"Probe exit={process.ExitCode}; elapsed={elapsed.Elapsed.TotalSeconds:0.00}s; {error}");
+        if (process.ExitCode == 0)
+        {
+            if(expectedFrames>0)
+            {
+                var report=AmdReplayHealth.CheckProbe(progress,expectedFrames,elapsed.Elapsed.TotalSeconds);
+                CaptureDiagnostics.Write("Sustained probe: "+(report??"PASS"));
+                return report;
+            }
+            return null;
+        }
         return error.Length == 0 ? $"code {process.ExitCode}" : error.Length > 500 ? error[..500] : error;
     }
 }

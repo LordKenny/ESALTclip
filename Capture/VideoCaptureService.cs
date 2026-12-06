@@ -19,7 +19,7 @@ public sealed class VideoCaptureService
         if (_process is not null)
             throw new InvalidOperationException("Capture déjà démarrée.");
 
-        fps = Math.Clamp(fps, 30, 144);
+        fps = profile.EffectiveFps(Math.Clamp(fps, 30, 144));
         var info = new ProcessStartInfo
         {
             FileName = FindFFmpeg(), UseShellExecute = false, CreateNoWindow = true,

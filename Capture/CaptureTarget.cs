@@ -5,22 +5,24 @@ using ClipForge.Configuration;
 namespace ClipForge.Capture;
 
 // A source is resolved again at start, never silently replaced by the desktop.
-internal sealed record CaptureTarget(string Key, string Label, bool Gpu, string ProcessName = "", IntPtr Handle = default, int X = 0, int Y = 0, int Width = 0, int Height = 0)
+internal sealed record CaptureTarget(string Key, string Label, bool Gpu, string ProcessName = "", IntPtr Handle = default, int X = 0, int Y = 0, int Width = 0, int Height = 0, bool SoftwareDesktop = false)
 {
     public override string ToString() => Label;
     public string[] Arguments(int fps)
     {
         if (Gpu)
             return ["-f", "lavfi", "-i", $"ddagrab=output_idx=0:framerate={fps}"];
+        if (SoftwareDesktop)
+            return ["-f","gdigrab","-framerate",fps.ToString(),"-offset_x",X.ToString(),"-offset_y",Y.ToString(),"-video_size",$"{Width}x{Height}","-draw_mouse","1","-i","desktop"];
         // WGC is a source in a complex filtergraph, not a lavfi demuxer input.
         return [];
     }
 
-    public int AudioInputIndex => Gpu ? 1 : 0;
+    public int AudioInputIndex => Gpu || SoftwareDesktop ? 1 : 0;
 
     public string[] VideoMappingArguments(int fps, string? filter)
     {
-        if (Gpu)
+        if (Gpu || SoftwareDesktop)
             return ["-map", "0:v:0"];
         if (Handle == IntPtr.Zero)
             throw new InvalidOperationException("Source WGC indisponible. Actualise la liste.");
@@ -63,6 +65,13 @@ internal static class CaptureTargets
             }
             return true;
         }, IntPtr.Zero);
+        // Explicit alternative only: never replace a selected WGC window or DXGI screen.
+        var primary = System.Windows.Forms.Screen.PrimaryScreen;
+        if(primary is not null)
+        {
+            var b=primary.Bounds;
+            result.Add(new("compat:primary","Écran principal · compatibilité GDI (fenêtré)",false,X:b.X,Y:b.Y,Width:b.Width,Height:b.Height,SoftwareDesktop:true));
+        }
         var windows = new List<CaptureTarget>();
         foreach (var p in Process.GetProcesses())
         {
