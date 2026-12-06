@@ -18,3 +18,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: dotnet run --project Tests/MontageSmoke/MontageSmoke.csproj -c Release
       - run: dotnet run --project Tests/GameDetectionSmoke/GameDetectionSmoke.csproj -c Release
+      - run: dotnet run --project Tests/AudioBufferSmoke/AudioBufferSmoke.csproj -c Release

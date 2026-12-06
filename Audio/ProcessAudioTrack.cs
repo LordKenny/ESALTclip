@@ -1,12 +1,17 @@
 ﻿using System.Diagnostics;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using ClipForge.Helpers;
 
 namespace ClipForge.Audio;
 
 public sealed class ProcessAudioTrack
 {
     private readonly BufferedWaveProvider _buffer;
+    private readonly AudioBufferPolicy _policy = new();
+    private int _generation, _readGeneration;
+    private int _connections;
+    internal string DiagnosticSummary => $"Audio piste {ProcessName}: connexions={Volatile.Read(ref _connections)}, sous-alimentations={_policy.Underruns}, octets écartés={_policy.DiscardedBytes}";
 
     public string ProcessName { get; }
     private readonly Func<int>? _dynamicPid;
@@ -21,7 +26,7 @@ public sealed class ProcessAudioTrack
         _buffer = new BufferedWaveProvider(
             WaveFormat.CreateIeeeFloatWaveFormat(48000, 2))
         {
-            ReadFully = true,
+            ReadFully = false,
             DiscardOnBufferOverflow = true
         };
     }
@@ -57,45 +62,34 @@ public sealed class ProcessAudioTrack
     public void ClearBuffer()
     {
         _buffer.ClearBuffer();
-    }
-
-    public void TrimLatency()
-    {
-        const int bytesPerFrame = 8;
-        const int targetBytes = 48000 * bytesPerFrame * 40 / 1000;
-        const int maximumBytes = 48000 * bytesPerFrame * 80 / 1000;
-
-        int buffered = _buffer.BufferedBytes;
-
-        if (buffered <= maximumBytes)
-            return;
-
-        int discard = buffered - targetBytes;
-
-        discard -= discard % bytesPerFrame;
-
-        Span<byte> scratch = stackalloc byte[4096];
-
-        while (discard > 0)
-        {
-            int length = Math.Min(discard, scratch.Length);
-
-            int read = _buffer.Read(scratch[..length]);
-
-            if (read <= 0)
-                break;
-
-            discard -= read;
-        }
+        Interlocked.Increment(ref _generation);
     }
 
     public int Read(float[] samples)
     {
-        var bytes = System.Runtime.InteropServices
-            .MemoryMarshal.AsBytes(samples.AsSpan());
-
-        TrimLatency();
-        return _buffer.Read(bytes) / sizeof(float);
+        var bytes=System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan());
+        int generation=Volatile.Read(ref _generation);
+        if(generation!=_readGeneration){_readGeneration=generation;_policy.Reset();}
+        // Always zero the unwritten tail, including when a process is silent.
+        bytes.Clear();
+        if(!_policy.Prepare(_buffer.BufferedBytes,48000*8,8,bytes.Length,out int discard))return 0;
+        Span<byte> scratch=stackalloc byte[4096];
+        while(discard>0)
+        {
+            int read=_buffer.Read(scratch[..Math.Min(discard,scratch.Length)]);
+            if(read<=0)break;
+            _policy.RecordDiscard(read);
+            discard-=read;
+        }
+        int received=_buffer.Read(bytes);
+        if(received<bytes.Length)_policy.ShortRead();
+        if(generation!=Volatile.Read(ref _generation))
+        {
+            bytes.Clear();
+            _policy.Reset();
+            return 0;
+        }
+        return received/sizeof(float);
     }
 
     public async Task RunAsync(CancellationToken token)
@@ -134,7 +128,7 @@ public sealed class ProcessAudioTrack
                         .WithFormat(format)
                         .BuildAsync();
 
-                _buffer.ClearBuffer();
+                ClearBuffer();
 
                 recorder.DataAvailable +=
                     (buffer, flags, device, qpc) =>
@@ -143,6 +137,8 @@ public sealed class ProcessAudioTrack
                     };
 
                 recorder.StartRecording();
+                Interlocked.Increment(ref _connections);
+                CaptureDiagnostics.Write($"Audio piste {ProcessName}: connectée PID={pid}");
 
                 try
                 {
@@ -157,7 +153,8 @@ public sealed class ProcessAudioTrack
                 finally
                 {
                     recorder.StopRecording();
-                    _buffer.ClearBuffer();
+                    ClearBuffer();
+                    CaptureDiagnostics.Write($"Audio piste {ProcessName}: déconnectée PID={pid}");
                 }
             }
             catch (OperationCanceledException)

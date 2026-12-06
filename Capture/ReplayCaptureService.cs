@@ -76,6 +76,7 @@ public sealed class ReplayCaptureService
         public required ISampleProvider Samples { get; init; }
         public required float Volume { get; init; }
         public byte[] Scratch { get; set; } = [];
+        public AudioBufferPolicy Policy { get; } = new();
     }
 
     private sealed class StereoProvider : ISampleProvider
@@ -327,7 +328,8 @@ public sealed class ReplayCaptureService
                     PipeDirection.Out,
                     1,
                     PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    inBufferSize:0,outBufferSize:65536);
 
                 _audioTask = Task.Run(
                     () => _multiTrack ? StreamMultiTrackAsync(token) : StreamAudioAsync(token));
@@ -482,22 +484,33 @@ public sealed class ReplayCaptureService
         }
     }
 
-    private static void TrimEndpointBuffer(AudioInput input)
+    private static bool PrepareEndpointBuffer(AudioInput input)
     {
-        int averageBytes = input.Buffer.WaveFormat.AverageBytesPerSecond;
-        int alignment = input.Buffer.WaveFormat.BlockAlign;
-        int buffered = input.Buffer.BufferedBytes;
-        if (alignment <= 0 || buffered <= averageBytes * 100 / 1000) return;
-        int discard = buffered - averageBytes * 40 / 1000;
-        discard -= discard % alignment;
-        int scratchLength = Math.Max(alignment, 4096 / alignment * alignment);
-        if (input.Scratch.Length != scratchLength) input.Scratch = new byte[scratchLength];
-        while (discard > 0)
+        int rate=input.Buffer.WaveFormat.AverageBytesPerSecond;
+        int alignment=input.Buffer.WaveFormat.BlockAlign;
+        if(alignment<=0||rate<=0)return false;
+        int required=Math.Max(alignment,rate/50/alignment*alignment); // 20 ms
+        if(!input.Policy.Prepare(input.Buffer.BufferedBytes,rate,alignment,required,out int discard))return false;
+        int scratchLength=Math.Max(alignment,4096/alignment*alignment);
+        if(discard>0&&input.Scratch.Length!=scratchLength)input.Scratch=new byte[scratchLength];
+        while(discard>0)
         {
-            int length = Math.Min(discard, input.Scratch.Length);
-            int removed = input.Buffer.Read(input.Scratch.AsSpan(0, length));
-            if (removed <= 0) break;
-            discard -= removed;
+            int length=Math.Min(discard,input.Scratch.Length);
+            int removed=input.Buffer.Read(input.Scratch.AsSpan(0,length));
+            if(removed<=0)break;
+            input.Policy.RecordDiscard(removed);
+            discard-=removed;
+        }
+        return true;
+    }
+
+    private void LogAudioBufferSummary()
+    {
+        foreach(var track in _processTracks)CaptureDiagnostics.Write(track.DiagnosticSummary);
+        for(int i=0;i<_inputs.Count;i++)
+        {
+            var input=_inputs[i];
+            CaptureDiagnostics.Write($"Audio périphérique {i+1}: sous-alimentations={input.Policy.Underruns}, octets écartés={input.Policy.DiscardedBytes}");
         }
     }
 
@@ -530,7 +543,7 @@ public sealed class ReplayCaptureService
                 foreach (var source in _inputs)
                 {
                     Array.Clear(input);
-                    TrimEndpointBuffer(source);
+                    if(!PrepareEndpointBuffer(source))continue;
 
                     int read = source.Samples.Read(input.AsSpan(0, sampleCount));
 
@@ -778,6 +791,7 @@ public sealed class ReplayCaptureService
             }
             File.Move(pendingOutput, output);
             committed = true;
+            LogAudioBufferSummary();
             return output;
         }
         finally
@@ -948,10 +962,7 @@ public sealed class ReplayCaptureService
                 {
                     var mic = _inputs[0];
 
-                    TrimEndpointBuffer(mic);
-
-                    int read = mic.Samples.Read(
-                        tracks[3].AsSpan());
+                    int read = PrepareEndpointBuffer(mic) ? mic.Samples.Read(tracks[3].AsSpan()) : 0;
 
                     for (int i = 0; i < read; i++)
                     {

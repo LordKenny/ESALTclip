@@ -20,7 +20,7 @@ internal static class CaptureDiagnostics
             try
             {
                 Directory.CreateDirectory(Folder);
-                File.WriteAllText(LogPath, $"ESALT Clip 0.3.7 | {DateTime.Now:O} | {mode}\n");
+                File.WriteAllText(LogPath, $"ESALT Clip {typeof(CaptureDiagnostics).Assembly.GetName().Version?.ToString(3)} | {DateTime.Now:O} | {mode}\n");
             }
             catch (Exception ex) { Debug.WriteLine(ex); }
         }
