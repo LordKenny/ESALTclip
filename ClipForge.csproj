@@ -8,13 +8,14 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>ESALTClip</AssemblyName>
     <Product>ESALT Clip</Product>
-    <Version>0.3.7</Version>
+    <Version>0.3.10</Version>
     <ApplicationIcon>Assets\ESALT.ico</ApplicationIcon>
     <RootNamespace>ClipForge</RootNamespace>
     <Authors>Sofiane</Authors>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
     <Resource Include="Assets\ESALT.ico" />
     <PackageReference Include="NAudio" Version="3.3.0" />
     <PackageReference Include="System.Speech" Version="10.0.0" />

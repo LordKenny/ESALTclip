@@ -899,6 +899,8 @@ public sealed class AudioStudioView : UserControl
         }
     }
 
+    internal bool BlocksSoftwareUpdate => _loading || _exporting || _clipPath is not null;
+
     public async Task CloseForShutdownAsync()
     {
         if (_closed) return;
