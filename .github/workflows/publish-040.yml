@@ -1,0 +1,55 @@
+name: Publish ESALT Clip 0.4.0
+on:
+  push:
+    branches: ['release/v0.4.0']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v040
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish previously validated Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.4.0'
+          $source = 'ee244498a4084d0737cae66e8aa9454c495fa8ad'
+          foreach ($id in @(47682048777,47682048771,47682048886)) {
+            $run = gh run view $id --json conclusion,headSha | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.headSha -ne $source) { throw "Run $id not validated" }
+          }
+          gh run download 47682048777 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.4.0') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.4.0') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## ESALT Studio
+          - Nouveau studio de montage accessible depuis la bibliothèque : sélectionne un clip puis Ouvrir le montage.
+          - Découpage en segments, suppression de passages et annulation.
+          - Ajout de huit sons ou musiques maximum, réglage de la position et du volume.
+          - Aperçu complet avec rendu temporaire et export MP4 H.264/AAC.
+          - Mixeur audio existant conservé. Le montage exporté n'écrase jamais le clip original.
+          - Montage simple sur un seul clip source ; pas encore de sauvegarde de projet.
+          - Compilation Windows, tests de montage FFmpeg et tests de l'updater réussis. Interface et lecture à valider sur Windows.
+          - FFmpeg/ffprobe compatibles avec libx264 requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.4.0 - Studio" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
