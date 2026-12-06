@@ -21,6 +21,9 @@ internal sealed class ClipSavedOverlay : Window
     private readonly Border _surface;
     private readonly ScaleTransform _progressScale = new(1,1);
     private readonly TranslateTransform _slide = new();
+    private const double CardWidth = 328, EdgeGap = 16;
+    private const int EnterMs = 250, ExitMs = 210;
+    private double SlideDistance => (_corner.EndsWith("left",StringComparison.Ordinal)?-1:1)*(CardWidth+EdgeGap);
     private readonly DispatcherTimer _lifetime;
     private bool _closed;
 
@@ -60,34 +63,52 @@ internal sealed class ClipSavedOverlay : Window
         _capturablePreview=preview && capturablePreview;
         _screen=screen; _corner=corner; _seconds=Math.Clamp(seconds,1,_capturablePreview?15:8);
         _animate=animate && SystemParameters.ClientAreaAnimation;
-        Width=308; Height=94; ResizeMode=ResizeMode.NoResize; WindowStyle=WindowStyle.None;
+        // The small host touches the monitor edge; its clip prevents the card
+        // spilling onto another display during the horizontal transition.
+        Width=CardWidth+EdgeGap; Height=100; ResizeMode=ResizeMode.NoResize; WindowStyle=WindowStyle.None;
         AllowsTransparency=true; Background=Brushes.Transparent; ShowActivated=false;
         ShowInTaskbar=false; Topmost=true; Focusable=false; IsHitTestVisible=false;
         WindowStartupLocation=WindowStartupLocation.Manual;
         Title="ESALT Clip notification"; FontFamily=new FontFamily("Segoe UI");
+        TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this,TextRenderingMode.Auto);
         var body=new Grid();
         body.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         body.RowDefinitions.Add(new(){Height=new GridLength(3)});
-        var line=new Grid{Margin=new Thickness(12,10,12,10)};
-        line.ColumnDefinitions.Add(new(){Width=new GridLength(42)});
+        var line=new Grid{Margin=new Thickness(14,11,14,9)};
+        line.ColumnDefinitions.Add(new(){Width=new GridLength(44)});
         line.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        line.ColumnDefinitions.Add(new(){Width=new GridLength(25)});
-        var mark=new Border{Background=B("#7952E8"),CornerRadius=new CornerRadius(10),Width=38,Height=38,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Left,
-            Child=new Viewbox{Margin=new Thickness(8),Child=new System.Windows.Shapes.Path{Fill=Brushes.White,Data=Geometry.Parse("M3,3 L22,3 L18,7 L8,7 L8,10 L17,10 L13,14 L8,14 L8,17 L22,17 L18,21 L3,21 Z")}}};
+        line.ColumnDefinitions.Add(new(){Width=new GridLength(28)});
+        var iconFill=new LinearGradientBrush(Color.FromRgb(164,132,250),Color.FromRgb(112,75,222),45);
+        iconFill.Freeze();
+        var mark=new Border{Background=iconFill,BorderBrush=B("#32FFFFFF"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Width=44,Height=44,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Left,
+            Child=new Viewbox{Margin=new Thickness(10),Child=new System.Windows.Shapes.Path{Fill=Brushes.White,Data=Geometry.Parse("M3,3 L22,3 L18,7 L8,7 L8,10 L17,10 L13,14 L8,14 L8,17 L22,17 L18,21 L3,21 Z")}}};
         line.Children.Add(mark);
-        var labels=new StackPanel{Margin=new Thickness(10,0,6,0),VerticalAlignment=VerticalAlignment.Center};
-        labels.Children.Add(new TextBlock{Text="ESALT CLIP  /  REPLAY",FontSize=9,FontWeight=FontWeights.SemiBold,Foreground=B("#C4B5FD"),Margin=new Thickness(0,0,0,4)});
-        labels.Children.Add(new TextBlock{Text=preview&&!_capturablePreview?"Aperçu de l’overlay":"Clip enregistré",FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=B("#F5F2FF"),TextTrimming=TextTrimming.CharacterEllipsis});
-        labels.Children.Add(new TextBlock{Text=preview&&!_capturablePreview?"Aucun clip créé":"Disponible dans Bibliothèque",FontSize=10.5,Foreground=B("#B7B7C7"),Margin=new Thickness(0,3,0,0)});
+        bool test=preview&&!_capturablePreview;
+        var labels=new StackPanel{Margin=new Thickness(12,0,6,0),VerticalAlignment=VerticalAlignment.Center};
+        var brand=new TextBlock{FontSize=10,FontWeight=FontWeights.SemiBold,Foreground=B("#C6B3FC"),Margin=new Thickness(0,0,0,4)};
+        brand.Inlines.Add(new System.Windows.Documents.Run("ESALT CLIP"));
+        brand.Inlines.Add(new System.Windows.Documents.Run("  /  REPLAY"){Foreground=B("#8C8A9F"),FontWeight=FontWeights.Normal});
+        labels.Children.Add(brand);
+        labels.Children.Add(new TextBlock{Text=test?"Aperçu de l’overlay":"Clip enregistré",FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=B("#FAF9FF"),TextTrimming=TextTrimming.CharacterEllipsis,LineHeight=22,LineStackingStrategy=LineStackingStrategy.BlockLineHeight});
+        labels.Children.Add(new TextBlock{Text=test?"Aucun clip créé":"Prêt dans ta bibliothèque",FontSize=11.5,Foreground=B("#B7B6C8"),Margin=new Thickness(0,4,0,0),TextTrimming=TextTrimming.CharacterEllipsis});
         Grid.SetColumn(labels,1);line.Children.Add(labels);
-        var check=new TextBlock{Text="\uE73E",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=20,Foreground=B("#79E7BE"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+        var check=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(14),Background=B("#1979E7BE"),BorderBrush=B("#3679E7BE"),BorderThickness=new Thickness(1),VerticalAlignment=VerticalAlignment.Center,
+            Child=new Viewbox{Width=13,Height=13,Child=new System.Windows.Shapes.Path{Data=Geometry.Parse("M 2,7 L 6,11 L 14,3"),Stroke=B("#92EDCB"),StrokeThickness=2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round}}};
         Grid.SetColumn(check,2);line.Children.Add(check);
         body.Children.Add(line);
-        var progress=new Border{Background=B("#9C7AF2"),RenderTransform=_progressScale,RenderTransformOrigin=new Point(0,.5)};
-        var track=new Grid{Background=B("#302B40"),ClipToBounds=true,Margin=new Thickness(12,0,12,0)};
+        var progressFill=new LinearGradientBrush(Color.FromRgb(121,82,232),Color.FromRgb(194,164,255),0);
+        progressFill.Freeze();
+        var progress=new Border{Background=progressFill,CornerRadius=new CornerRadius(2),RenderTransform=_progressScale,RenderTransformOrigin=new Point(0,.5)};
+        var track=new Grid{Background=B("#302B40"),ClipToBounds=true,Margin=new Thickness(14,0,14,0)};
         track.Children.Add(progress);Grid.SetRow(track,1);body.Children.Add(track);
-        _surface=new Border{Background=B("#F21A1B27"),BorderBrush=B("#806AAB"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(13),Padding=new Thickness(0,0,0,5),Child=body,Opacity=0,RenderTransform=_slide};
-        Content=_surface;
+        bool left=_corner.EndsWith("left",StringComparison.Ordinal);
+        _surface=new Border{Width=CardWidth,HorizontalAlignment=left?HorizontalAlignment.Left:HorizontalAlignment.Right,
+            Margin=left?new Thickness(EdgeGap,0,0,0):new Thickness(0,0,EdgeGap,0),
+            Background=B("#F51B1D29"),BorderBrush=B("#58516E"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(15),Padding=new Thickness(0,0,0,8),Child=body,Opacity=0,RenderTransform=_slide};
+        var host=new Grid{ClipToBounds=true,Background=Brushes.Transparent};
+        host.Children.Add(_surface);
+        Content=host;
         SourceInitialized+=(_,_)=>ConfigureNative();
         _lifetime=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(_seconds)};
         _lifetime.Tick+=(_,_)=>BeginDismiss();
@@ -135,7 +156,8 @@ internal sealed class ClipSavedOverlay : Window
         if(!GetWindowRect(hwnd,out var rect))throw new InvalidOperationException("Dimensions de l’overlay indisponibles.");
         int w=rect.Right-rect.Left,h=rect.Bottom-rect.Top;
         uint dpi=GetDpiForWindow(hwnd);int margin=(int)Math.Round(16*(dpi==0?96:dpi)/96.0);
-        int x=_corner.EndsWith("left",StringComparison.Ordinal)?a.Left+margin:a.Right-w-margin;
+        // The edge gap belongs to the visual, not to the native host.
+        int x=_corner.EndsWith("left",StringComparison.Ordinal)?a.Left:a.Right-w;
         int y=_corner.StartsWith("bottom",StringComparison.Ordinal)?a.Bottom-h-margin:a.Top+margin;
         x=Math.Clamp(x,a.Left,Math.Max(a.Left,a.Right-w));y=Math.Clamp(y,a.Top,Math.Max(a.Top,a.Bottom-h));
         if(!SetWindowPos(hwnd,HwndTopmost,x,y,0,0,SwpNoActivate|SwpNoSize|SwpNoOwnerZOrder))
@@ -143,8 +165,10 @@ internal sealed class ClipSavedOverlay : Window
         _surface.Opacity=1;
         if(_animate)
         {
-            _surface.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(150)){FillBehavior=FillBehavior.Stop});
-            _slide.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(_corner.EndsWith("left",StringComparison.Ordinal)?-9:9,0,TimeSpan.FromMilliseconds(150)){FillBehavior=FillBehavior.Stop});
+            var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+            _slide.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(SlideDistance,0,TimeSpan.FromMilliseconds(EnterMs)){FillBehavior=FillBehavior.Stop,EasingFunction=ease});
+            _surface.BeginAnimation(OpacityProperty,new DoubleAnimation(.25,1,TimeSpan.FromMilliseconds(EnterMs)){FillBehavior=FillBehavior.Stop});
+            // Only short transforms during entrance/exit, plus a small progress strip.
             _progressScale.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(1,0,TimeSpan.FromSeconds(_seconds)));
         }
         _lifetime.Start();
@@ -155,8 +179,10 @@ internal sealed class ClipSavedOverlay : Window
         _lifetime.Stop();
         if(_closed)return;
         if(!_animate){Close();return;}
-        var fade=new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(130));
-        fade.Completed+=(_,_)=>{if(!_closed)Close();};
-        _surface.BeginAnimation(OpacityProperty,fade);
+        var ease=new CubicEase{EasingMode=EasingMode.EaseIn};
+        var slide=new DoubleAnimation(0,SlideDistance,TimeSpan.FromMilliseconds(ExitMs)){EasingFunction=ease};
+        slide.Completed+=(_,_)=>{if(!_closed)Close();};
+        _slide.BeginAnimation(TranslateTransform.XProperty,slide);
+        _surface.BeginAnimation(OpacityProperty,new DoubleAnimation(1,.2,TimeSpan.FromMilliseconds(ExitMs)));
     }
 }
