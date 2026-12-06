@@ -1,7 +1,15 @@
 # Mises à jour — 0.3.8
 
-Première étape : vérification asynchrone au lancement et toutes les heures, préférence indépendante, affichage uniquement dans ESALT Clip. Aucun téléchargement, son, popup ou redémarrage automatique. Le bouton ouvre la release officielle sur demande. Installation manuelle de l'archive pour cette étape, pas de remplacement automatique des binaires.
+Recherche silencieuse au démarrage et chaque heure. Aucun téléchargement, popup, son, arrêt ou redémarrage automatique. Préférence indépendante du moteur de capture.
 
-GitHub Actions compile sous Windows x64 et prépare une archive autonome .NET (FFmpeg non inclus) avec son SHA-256. Un tag vX.Y.Z correspondant à la version du csproj crée un brouillon de release, à publier après test manuel.
+## Installation intégrée
+La version portable générée par GitHub Actions contient le marqueur ESALTClip.portable. Dans Paramètres > Mises à jour, l'utilisateur clique sur Télécharger, puis Installer et redémarrer. Les deux opérations sont refusées si le replay, un enregistrement, une sauvegarde ou un clip ouvert dans l'éditeur est actif. Aucun arrêt automatique du replay. Le téléchargement est annulable et limité en taille et durée.
 
-Tests avant publication : lancer avec replay actif, vérifier absence de perte de focus et de son, tester hors ligne, désactiver la recherche sans redémarrage du replay, fermer pendant une requête, vérifier qu'une release brouillon/préversion n'est pas proposée, puis tester le ZIP et la compatibilité FFmpeg.
+Le ZIP officiel et sa somme SHA-256 sont téléchargés en HTTPS depuis GitHub. Les chemins et tailles des entrées sont vérifiés avant extraction, puis la version de l'assembly est contrôlée. Le SHA-256 publié sur la même release vérifie l'intégrité, pas une signature indépendante.
+
+La nouvelle version est installée dans %LOCALAPPDATA%\ESALTClip\Versions, dans un dossier unique. La version d'origine, les clips, paramètres et l'ancien FFmpeg restent intacts. Le FFmpeg embarqué plat est copié avec ses notices ; le FFmpeg installé dans PATH est retrouvé normalement. Aucun effacement de versions précédentes. Après démarrage, les anciens raccourcis portables compatibles redirigent vers la version active. Les exécutables de développement ne redirigent pas.
+
+Retour manuel : fermer ESALT Clip puis lancer l'ancien ESALTClip.exe avec l'argument --esalt-rollback. Cela désactive la redirection vers une version plus récente pour ce lancement et rétablit l'ancienne version active. Les builds 0.3.7 n'ont pas cette fonctionnalité. Pas de rollback automatique si la nouvelle application plante après son démarrage.
+
+## Publication
+Un tag vX.Y.Z correspondant au csproj prépare une release brouillon et le ZIP autonome Windows x64 + SHA-256. FFmpeg non inclus dans le ZIP CI. Ne publier qu'après compilation et tests sur Windows. Tester deux versions portables différentes, le téléchargement corrompu, annulation, réseau hors ligne, replay actif, export en cours, redémarrage et retour manuel. Aucune publication stable automatique.

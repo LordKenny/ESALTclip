@@ -33,9 +33,10 @@ jobs:
           dotnet publish ClipForge.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/esalt-publish"
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           if (!(Test-Path "$env:RUNNER_TEMP/esalt-publish/ESALTClip.exe")) { throw 'Executable missing' }
+          $version | Set-Content "$env:RUNNER_TEMP/esalt-publish/ESALTClip.portable" -Encoding ascii
           @'
           ESALT Clip - Windows x64 portable
-          Extract to a new folder. Close ESALT Clip before switching versions.
+          Extract to a new folder. In-app updates use separate per-user version folders; the original folder remains intact.
           FFmpeg and ffprobe are not bundled. Keep your existing FFmpeg installation or install a trusted compatible build.
           Your existing clips and settings are stored outside the program directory.
           Verify the ZIP SHA-256 using the accompanying checksum before extracting.

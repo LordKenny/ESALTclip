@@ -778,8 +778,13 @@
                       <TextBlock x:Name="UpdateStatus" Text="Recherche non effectuée." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                       <WrapPanel>
                         <Button x:Name="CheckUpdateButton" Content="Rechercher" Style="{StaticResource SecondaryButton}" Click="CheckUpdates_Click" Margin="0,0,8,8"/>
-                        <Button x:Name="OpenUpdateButton" Content="Télécharger sur GitHub" Style="{StaticResource PrimaryButton}" Click="OpenUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+                        <Button x:Name="DownloadUpdateButton" Content="Télécharger la mise à jour" Style="{StaticResource PrimaryButton}" Click="DownloadUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+                        <Button x:Name="CancelUpdateButton" Content="Annuler" Style="{StaticResource SecondaryButton}" Click="CancelUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+                        <Button x:Name="InstallUpdateButton" Content="Installer et redémarrer" Style="{StaticResource PrimaryButton}" Click="InstallUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+                        <Button x:Name="OpenUpdateButton" Content="GitHub" Style="{StaticResource SecondaryButton}" Click="OpenUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
                       </WrapPanel>
+                      <ProgressBar x:Name="UpdateProgress" Height="6" Minimum="0" Maximum="100" Visibility="Collapsed" Margin="0,6,0,10"/>
+                      <TextBlock Text="Pour installer, désactive d’abord le replay et termine tes enregistrements et exports. L’ancienne version est conservée." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,4,0,8"/>
                       <TextBlock x:Name="UpdateNotes" TextWrapping="Wrap" Foreground="#C4B5FD" Margin="0,8,0,0"/>
                     </StackPanel>
                   </Border>

@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace ClipForge.Helpers;
 
-internal sealed record AvailableRelease(Version Version, Uri Page, string Notes);
+internal sealed record AvailableRelease(Version Version, Uri Page, string Notes, long PackageBytes);
 
 internal static class ReleaseUpdateService
 {
@@ -49,21 +49,22 @@ internal static class ReleaseUpdateService
             tag != "v" + version || version <= CurrentVersion) return null;
 
         // Only advertise releases containing the expected portable package and its checksum.
-        bool package = false, checksum = false;
+        long packageBytes = 0;
+        bool checksum = false;
         foreach (var asset in root.GetProperty("assets").EnumerateArray())
         {
             string? name = asset.GetProperty("name").GetString();
             if (asset.GetProperty("size").GetInt64() <= 0) continue;
-            package |= name == "ESALTClip-win-x64.zip";
+            if (name == "ESALTClip-win-x64.zip") packageBytes = asset.GetProperty("size").GetInt64();
             checksum |= name == "ESALTClip-win-x64.zip.sha256";
         }
-        if (!package || !checksum) return null;
+        if (packageBytes <= 0 || packageBytes > PortableUpdateInstaller.MaxDownloadBytes || !checksum) return null;
 
         string notes = root.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
             ? body.GetString() ?? "" : "";
         if (notes.Length > 8000) notes = notes[..8000] + "…";
         // Construct a trusted, fixed-origin URL instead of launching arbitrary metadata URLs.
         return new AvailableRelease(version,
-            new Uri("https://github.com/LordKenny/ESALTclip/releases/tag/" + tag), notes);
+            new Uri("https://github.com/LordKenny/ESALTclip/releases/tag/" + tag), notes, packageBytes);
     }
 }
