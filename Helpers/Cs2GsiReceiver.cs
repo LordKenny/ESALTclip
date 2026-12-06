@@ -37,10 +37,12 @@ internal sealed class Cs2GsiReceiver : IDisposable
         var listener=new TcpListener(IPAddress.Loopback,Port);
         try
         {
+            listener.ExclusiveAddressUse=true;
             listener.Start(4);
             var cancel=new CancellationTokenSource();
             _listener=listener;_cancel=cancel;_token=token;
-            _=Task.Run(()=>LoopAsync(listener,token,cancel.Token));
+            var session=cancel.Token;
+            _=Task.Run(()=>LoopAsync(listener,token,session));
             return true;
         }
         catch(Exception ex){listener.Stop();Debug.WriteLine("CS2 GSI: "+ex.Message);return false;}

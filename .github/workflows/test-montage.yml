@@ -19,3 +19,4 @@ jobs:
       - run: dotnet run --project Tests/MontageSmoke/MontageSmoke.csproj -c Release
       - run: dotnet run --project Tests/GameDetectionSmoke/GameDetectionSmoke.csproj -c Release
       - run: dotnet run --project Tests/AudioBufferSmoke/AudioBufferSmoke.csproj -c Release
+      - run: dotnet run --project Tests/Cs2GsiSmoke/Cs2GsiSmoke.csproj -c Release
