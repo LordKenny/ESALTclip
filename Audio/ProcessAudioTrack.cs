@@ -37,16 +37,14 @@ public sealed class ProcessAudioTrack
 
         try
         {
-            var candidates = processes
-                .Where(p => !p.HasExited && p.Id != excludedPid)
-                .ToArray();
-
-            var process = candidates
-                .FirstOrDefault(p =>
-                    p.MainWindowHandle != IntPtr.Zero)
-                ?? candidates.FirstOrDefault();
-
-            return process?.Id ?? 0;
+            int fallback=0;
+            foreach(var process in processes)
+            {
+                if(process.HasExited||process.Id==excludedPid)continue;
+                if(fallback==0)fallback=process.Id;
+                if(process.MainWindowHandle!=IntPtr.Zero)return process.Id;
+            }
+            return fallback;
         }
         catch
         {

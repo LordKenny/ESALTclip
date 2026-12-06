@@ -456,10 +456,16 @@ public sealed class ReplayCaptureService
             _process.BeginErrorReadLine();
             if (!target.Gpu)
             {
+                // FFmpeg emits a block of progress fields every two seconds.
+                // Write one diagnostic line per block instead of six file opens.
+                var progressBlock=new FfmpegProgressBlock();
                 _process.OutputDataReceived += (_, e) =>
                 {
-                    if (e.Data is string line && (line.StartsWith("frame=") || line.StartsWith("fps=") || line.StartsWith("dup_frames=") || line.StartsWith("drop_frames=") || line.StartsWith("speed=") || line.StartsWith("out_time=")))
-                        CaptureDiagnostics.Write("Progress: " + line);
+                    if(e.Data is string line)
+                    {
+                        string? report=progressBlock.Push(line);
+                        if(report is not null)CaptureDiagnostics.Write(report);
+                    }
                 };
                 _process.BeginOutputReadLine();
             }
@@ -555,20 +561,7 @@ public sealed class ReplayCaptureService
                     }
                 }
 
-                for (int i = 0; i < sampleCount; i++)
-                {
-                    float value = Math.Clamp(
-                        mixed[i], -0.98f, 0.98f);
-
-                    short sample =
-                        (short)(value * 32767f);
-
-                    output[i * 2] =
-                        (byte)(sample & 255);
-
-                    output[i * 2 + 1] =
-                        (byte)(sample >> 8);
-                }
+                ReplayPcm.PackStereo(mixed, output);
 
                 await _pipe.WriteAsync(
                     output.AsMemory(), token);
@@ -591,10 +584,10 @@ public sealed class ReplayCaptureService
         if (_directory is null)
             return [];
 
-        return Directory.GetFiles(
-                _directory, "segment_*.ts")
-            .OrderBy(f => f)
-            .ToArray();
+        var files=Directory.GetFiles(_directory,"segment_*.ts");
+        // FFmpeg uses zero-padded numeric names; ordinal order is chronological.
+        Array.Sort(files,StringComparer.Ordinal);
+        return files;
     }
 
     private async Task CleanupLoopAsync(
@@ -633,12 +626,12 @@ public sealed class ReplayCaptureService
                     int keep =
                         (int)Math.Ceiling(_seconds / 2.0) + 2;
 
-                    foreach (var file in files.Take(
-                                 Math.Max(0, files.Length - keep)))
+                    int expired=Math.Max(0,files.Length-keep);
+                    for(int i=0;i<expired;i++)
                     {
                         try
                         {
-                            File.Delete(file);
+                            File.Delete(files[i]);
                         }
                         catch (IOException) { }
                         catch (UnauthorizedAccessException ex) { Debug.WriteLine(ex); }
@@ -964,56 +957,26 @@ public sealed class ReplayCaptureService
                         TimeSpan.FromMilliseconds(remainingMs),
                         token);
                 }
-                foreach (var track in tracks)
-                    Array.Clear(track);
-
-                for (int i = 0;
-                     i < Math.Min(3, _processTracks.Count);
-                     i++)
-                {
+                int activeTracks=Math.Min(3,_processTracks.Count);
+                // ProcessAudioTrack.Read guarantees a zero-filled tail even
+                // during underruns. Do not clear the same buffers twice.
+                for(int i=0;i<activeTracks;i++)
                     _processTracks[i].Read(tracks[i]);
+                for(int i=activeTracks;i<3;i++)
+                    Array.Clear(tracks[i]);
 
-                    for (int s = 0; s < tracks[i].Length; s++)
-                        tracks[i][s] *= _gameTrackVolume;
-                }
-
-                if (_inputs.Count > 0)
+                int micRead=0;
+                float micVolume=1f;
+                if(_inputs.Count>0)
                 {
-                    var mic = _inputs[0];
-
-                    int read = PrepareEndpointBuffer(mic) ? mic.Samples.Read(tracks[3].AsSpan()) : 0;
-
-                    for (int i = 0; i < read; i++)
-                    {
-                        tracks[3][i] *= mic.Volume;
-                    }
+                    var mic=_inputs[0];
+                    micVolume=mic.Volume;
+                    if(PrepareEndpointBuffer(mic))
+                        micRead=mic.Samples.Read(tracks[3].AsSpan());
                 }
-
-                for (int frame = 0; frame < frames; frame++)
-                {
-                    for (int track = 0; track < 4; track++)
-                    {
-                        for (int side = 0; side < 2; side++)
-                        {
-                            float value = tracks[track]
-                                [frame * 2 + side];
-
-                            short sample = (short)(
-                                Math.Clamp(value, -0.98f, 0.98f)
-                                * 32767f);
-
-                            int index =
-                                (frame * channels +
-                                 track * 2 + side) * 2;
-
-                            output[index] =
-                                (byte)(sample & 255);
-
-                            output[index + 1] =
-                                (byte)(sample >> 8);
-                        }
-                    }
-                }
+                // Only clear samples the microphone provider did not write.
+                tracks[3].AsSpan(micRead).Clear();
+                ReplayPcm.PackMulti(tracks, output, _gameTrackVolume, micVolume);
 
                 await _pipe.WriteAsync(
                     output.AsMemory(), token);

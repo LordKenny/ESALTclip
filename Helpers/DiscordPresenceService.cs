@@ -11,6 +11,8 @@ internal sealed class DiscordPresenceService : IDisposable
     internal const string ApplicationId = "1579237176355463180";
     private DiscordRpcClient? _client;
     private (int Pid,string Name,string State)? _last;
+    private (string Name,string State)? _raw;
+    private (string Name,string State) _limited;
     private long _nextUpdate;
     private DateTime _started;
     private DateTime _nextAttempt;
@@ -41,7 +43,13 @@ internal sealed class DiscordPresenceService : IDisposable
         if(string.IsNullOrWhiteSpace(ApplicationId))return "Identifiant de l’application Discord ESALT à configurer.";
         try
         {
-            var desired=(game.Pid,Limit(game.Name),Limit(match??(replay?"Replay instantané actif":"Session de jeu")));
+            var raw=(Name:game.Name,State:match??(replay?"Replay instantané actif":"Session de jeu"));
+            if(_raw!=raw)
+            {
+                _limited=(Limit(raw.Name),Limit(raw.State));
+                _raw=raw;
+            }
+            var desired=(game.Pid,_limited.Name,_limited.State);
             if(_client is null)
             {
                 if(DateTime.UtcNow<_nextAttempt)return "En attente de Discord.";
