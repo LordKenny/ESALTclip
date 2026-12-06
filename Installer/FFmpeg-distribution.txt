@@ -1,0 +1,17 @@
+FFmpeg / Gyan Windows build
+==========================
+ESALT Clip starts ffmpeg.exe and ffprobe.exe as separate processes.
+The included FFmpeg binaries remain under their original licenses. Gyan full
+builds are GPLv3; other bundled components have their respective licenses.
+See the original notices copied from the installed build and build-version.txt.
+Official build provider: https://www.gyan.dev/ffmpeg/builds/
+FFmpeg source and legal guidance: https://ffmpeg.org/download.html
+https://ffmpeg.org/legal.html
+
+Before redistribution, obtain the complete corresponding source of the exact
+build (including covered libraries, patches and required build scripts), and
+provide it under the applicable license terms. The upstream links alone are
+not a guarantee that the distributor has fulfilled these obligations.
+Build-Setup.ps1 supports -CorrespondingSourceArchive to include an archive
+provided by the distributor; it does not verify the completeness of that source.
+Do not distribute this installer publicly without checking these conditions.
