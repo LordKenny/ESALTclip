@@ -78,6 +78,7 @@ public partial class MainWindow
             InitialDirectory=CompressorFolder,FileName=Path.GetFileNameWithoutExtension(item.Path)+"_compresse.mp4"};
         if(dialog.ShowDialog(this)!=true)return;
         if(File.Exists(dialog.FileName)){CompressStatus.Text="Ce nom existe déjà. Choisis un nouveau fichier.";return;}
+        string destination=dialog.FileName;
         var options=new CompressionOptions(SelectedTag(CompressModeBox,"balanced"),int.Parse(SelectedTag(CompressResolutionBox,"0")),int.Parse(SelectedTag(CompressFpsBox,"0")));
         using var cancel=new CancellationTokenSource();
         _compressionCancellation=cancel;_compressedPath=null;
@@ -87,7 +88,7 @@ public partial class MainWindow
         var progress=new Progress<double>(p=>{if(ReferenceEquals(_compressionCancellation,cancel)&&p>=last+1){last=p;CompressProgress.Value=p;CompressStatus.Text=$"Compression · {p:0} %";}});
         try
         {
-            _compressionTask=Task.Run(()=>ClipCompressor.CompressAsync(FFmpegLocator.Find("ffmpeg.exe"),FFmpegLocator.Find("ffprobe.exe"),item.Path,dialog.FileName,options,progress,cancel.Token));
+            _compressionTask=Task.Run(()=>ClipCompressor.CompressAsync(FFmpegLocator.Find("ffmpeg.exe"),FFmpegLocator.Find("ffprobe.exe"),item.Path,destination,options,progress,cancel.Token));
             var result=await _compressionTask;
             _compressedPath=result.Path;
             CompressBeforeText.Text=FormatMB(result.Before);CompressAfterText.Text=FormatMB(result.After);
