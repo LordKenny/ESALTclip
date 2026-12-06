@@ -90,3 +90,28 @@ jobs:
           gh release create "$env:GITHUB_REF_NAME" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --verify-tag --draft --generate-notes --title "ESALT Clip $env:GITHUB_REF_NAME"
           if ($LASTEXITCODE -ne 0) { throw 'Draft release failed' }
 
+  publish-performance-064:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.4'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESALTClip-win-x64
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESALTClip-Setup-win-x64
+          path: package
+      - name: Publish tested 0.6.4 packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release create v0.6.4 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:GITHUB_SHA" --title "ESALT Clip 0.6.4 — Performance" --notes "Optimisations du replay, du mixage audio et des allocations mémoire. Réduction des écritures de diagnostic et des actualisations visuelles en arrière-plan. Priorité CPU réduite des exports et outils hors capture. Mesures CPU/RAM incluant FFmpeg. Fonctionnalités et installateur 0.6.3 conservés. Gains FPS en jeu et capture réelle à mesurer ; FFmpeg/ffprobe requis, installateur non signé."
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
