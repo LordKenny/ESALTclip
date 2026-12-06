@@ -7,8 +7,8 @@ namespace ClipForge.Helpers;
 // Local IPC only. No account login, secrets, or Discord user token.
 internal sealed class DiscordPresenceService : IDisposable
 {
-    // Public Discord application ID to be supplied by the project owner.
-    internal const string ApplicationId = "";
+    // Public application identifier, not a credential.
+    internal const string ApplicationId = "1579237176355463180";
     private DiscordRpcClient? _client;
     private (int Pid,string Name,bool Replay)? _last;
     private DateTime _started;

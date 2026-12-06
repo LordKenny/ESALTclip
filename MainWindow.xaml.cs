@@ -128,6 +128,7 @@ public partial class MainWindow : Window
         if (_shutdownInProgress || _replayBusy || _savingClip || _busy || _audioTesting) return;
         if (_closeRequested) { Close(); return; }
         TickGameDetection();
+        RefreshDiscordPresence();
         if (_replayExpected && (!_replay.IsRunning || _replay.HasWorkerFailure))
         {
             string reason = _replay.LastError;
