@@ -1,0 +1,66 @@
+name: Publish ESALT Clip 0.5.8
+on:
+  push:
+    branches: ['release/v0.5.8']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v058
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for validated Windows build and tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.5.8'
+          $source = 'ffe25e99e8927baf51f44a5f5427013e74876531'
+          $deadline = (Get-Date).AddMinutes(20)
+          $ids = @(47698609645,47698609657,47698609654)
+          do {
+            $pending = $false
+            foreach ($id in $ids) {
+              $run = gh run view $id --json status,conclusion,headSha | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or $run.headSha -ne $source) { throw "Run $id could not be verified" }
+              if ($run.status -ne 'completed') { $pending = $true }
+              elseif ($run.conclusion -ne 'success') { throw "Run $id failed: $($run.conclusion)" }
+            }
+            if ($pending) {
+              if ((Get-Date) -ge $deadline) { throw 'Validation timed out; release not published.' }
+              Start-Sleep -Seconds 15
+            }
+          } while ($pending)
+          gh run download 47698609645 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.5.8') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.5.8') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          ## Audio Continuity — pré-alpha
+          - Gestion plus tolérante des tampons audio du replay.
+          - Réserve de données avant lecture et récupération après sous-alimentation.
+          - Réduction des suppressions prématurées d’échantillons audio.
+          - Diagnostics locaux des connexions, sous-alimentations et données écartées.
+          - Détection automatique des jeux conservée.
+          - Compilation Windows, tests du montage, de la détection, des tampons et de l’updater requis avant publication.
+          - Correction expérimentale : continuité audio et synchronisation avec la vidéo à vérifier sur un PC réel. La réserve peut ajouter un délai audio.
+          - FFmpeg/ffprobe requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.5.8 - Audio Continuity" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
