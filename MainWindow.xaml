@@ -857,6 +857,36 @@
             <TabItem Header="Notifications">
               <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,8,8">
+                  <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                    <StackPanel>
+                      <TextBlock Text="OVERLAY / INSTANT REPLAY" Style="{StaticResource Eyebrow}"/>
+                      <TextBlock Text="Confirmation en jeu" FontSize="20" FontWeight="SemiBold" Margin="0,7,0,5"/>
+                      <TextBlock Text="Notification après un clip sauvegardé, sans injection dans le jeu. Fenêtré et sans bordure ; plein écran exclusif non garanti." Style="{StaticResource Description}" Margin="0,0,0,14"/>
+                      <CheckBox x:Name="ClipOverlayEnabledCheckBox" Content="Afficher l’overlay après la sauvegarde" IsChecked="True" Margin="0,0,0,14"/>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock Text="Position à l’écran" Foreground="#9CA5B8" Margin="0,0,0,7"/>
+                          <ComboBox x:Name="ClipOverlayCornerComboBox" SelectedIndex="1" MinHeight="36">
+                            <ComboBoxItem Content="En haut à gauche" Tag="top-left"/>
+                            <ComboBoxItem Content="En haut à droite" Tag="top-right"/>
+                            <ComboBoxItem Content="En bas à gauche" Tag="bottom-left"/>
+                            <ComboBoxItem Content="En bas à droite" Tag="bottom-right"/>
+                          </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                          <TextBlock Text="{Binding ElementName=ClipOverlayDurationSlider, Path=Value, StringFormat='Durée : {0:0} s'}" Foreground="#9CA5B8" Margin="0,0,0,7"/>
+                          <Slider x:Name="ClipOverlayDurationSlider" Minimum="1" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" Value="3"/>
+                        </StackPanel>
+                      </Grid>
+                      <CheckBox x:Name="ClipOverlayAnimationsCheckBox" Content="Animer l’apparition et la disparition" IsChecked="True" Margin="0,15,0,12"/>
+                      <WrapPanel>
+                        <Button Content="Tester l’overlay" Style="{StaticResource SecondaryButton}" Click="PreviewClipOverlay_Click" Margin="0,0,8,8"/>
+                        <Button Content="Appliquer l’overlay" Style="{StaticResource PrimaryButton}" Click="SaveClipOverlay_Click" Margin="0,0,8,8"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="ClipOverlayStatus" Text="Réglages applicables sans vider le tampon du replay." Style="{StaticResource Description}"/>
+                    </StackPanel>
+                  </Border>
                   <Border Style="{StaticResource Card}">
                     <StackPanel>
                       <TextBlock Text="Son de confirmation" FontSize="20" FontWeight="SemiBold"/>

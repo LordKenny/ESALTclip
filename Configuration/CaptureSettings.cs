@@ -21,6 +21,11 @@ public sealed class CaptureSettings
     public bool AutoStartReplay { get; set; } = true;
     public string Hotkey { get; set; } = "F8";
 
+    public bool OverlayEnabled { get; set; } = true;
+    public string OverlayCorner { get; set; } = "top-right";
+    public int OverlaySeconds { get; set; } = 3;
+    public bool OverlayAnimations { get; set; } = true;
+
     public bool NotificationEnabled { get; set; } = true;
     public string NotificationSoundPath { get; set; } = "";
     public double NotificationVolume { get; set; } = 50;
@@ -71,6 +76,9 @@ public static class SettingsService
                 settings.VoiceRecognizerId ??= "";
                 settings.Hotkey = string.IsNullOrWhiteSpace(settings.Hotkey) ? "F8" : settings.Hotkey;
                 settings.NotificationSoundPath ??= "";
+                settings.OverlaySeconds = Math.Clamp(settings.OverlaySeconds, 1, 8);
+                if (settings.OverlayCorner is not ("top-left" or "top-right" or "bottom-left" or "bottom-right"))
+                    settings.OverlayCorner = "top-right";
                 settings.ReplaySeconds = Math.Clamp(settings.ReplaySeconds, 5, 600);
                 settings.Quality = Math.Clamp(settings.Quality, 15, 35);
                 if (settings.Resolution is not ("native" or "720" or "1080" or "1440"))

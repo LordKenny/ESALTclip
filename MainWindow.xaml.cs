@@ -503,6 +503,7 @@ public partial class MainWindow : Window
 
         RefreshApplications();
 
+        ApplyOverlaySettings();
         NotificationEnabledCheckBox.IsChecked =
             _settings.NotificationEnabled;
 
@@ -615,6 +616,7 @@ public partial class MainWindow : Window
         _settings.SpeakerId =
             (SpeakerComboBox.SelectedItem as AudioDevice)?.Id;
 
+        ReadOverlaySettings();
         _settings.NotificationEnabled =
             NotificationEnabledCheckBox.IsChecked == true;
 
@@ -877,6 +879,7 @@ public partial class MainWindow : Window
             SetReplayStatus("Le tampon se remplit. Réessaie dans quelques secondes.", Brushes.Gold);
             return;
         }
+        var overlayScreen = _settings.OverlayEnabled ? GetOverlayScreen() : null;
         _savingClip = true;
 
         UpdateReplayControls();
@@ -888,6 +891,8 @@ public partial class MainWindow : Window
             string output =
                 await _replay.SaveClipAsync();
             PlayNotificationSound();
+            if (!_shutdownInProgress && !_closeRequested && _settings.OverlayEnabled)
+                ShowClipOverlay(overlayScreen);
 
             SetReplayStatus($"Clip sauvegardé : {Path.GetFileName(output)}", Brushes.LightGreen);
             RefreshDashboard();
@@ -951,6 +956,7 @@ public partial class MainWindow : Window
 
         try
         {
+            CloseClipOverlay();
             StopVoice();
             RemoveReplayHotkey();
             try { if (_audioStudioView is not null) await _audioStudioView.CloseForShutdownAsync(); }
