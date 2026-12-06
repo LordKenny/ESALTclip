@@ -1,0 +1,47 @@
+name: Test portable updater
+
+on:
+  push:
+    branches: ['dev/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  updater:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build isolated 0.3.8 and 0.3.9 packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'esalt-update-test'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          foreach ($version in @('0.3.8', '0.3.9')) {
+            $folder = Join-Path $root $version
+            dotnet publish ClipForge.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $folder
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed: $version" }
+            $version | Set-Content (Join-Path $folder 'ESALTClip.portable') -Encoding ascii
+            Compress-Archive -Path "$folder/*" -DestinationPath (Join-Path $root "$version.zip")
+          }
+      - name: Exercise production package preparation with isolated transport
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'esalt-update-test'
+          dotnet run --project Tests/UpdaterSmoke/UpdaterSmoke.csproj -c Release -- (Join-Path $root '0.3.8') (Join-Path $root '0.3.9.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Updater smoke tests failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-updater-test-builds-not-for-distribution
+          path: ${{ runner.temp }}/esalt-update-test/*.zip
+          if-no-files-found: error

@@ -169,17 +169,27 @@ internal static class PortableUpdateInstaller
         throw new IOException("Trop de redirections.");
     }
 
-    internal static async Task<PreparedUpdate> PrepareAsync(AvailableRelease release, IProgress<double> progress, CancellationToken token)
+    internal static Task<PreparedUpdate> PrepareAsync(AvailableRelease release, IProgress<double> progress, CancellationToken token) =>
+        PrepareCoreAsync(release, progress, token, AppContext.BaseDirectory, Root, GetAsync);
+
+    // Explicit dependencies allow isolated tests against real published ZIPs without a public release.
+    // The production entry point always uses the fixed GitHub HTTPS transport and per-user root.
+    internal static async Task<PreparedUpdate> PrepareCoreAsync(AvailableRelease release, IProgress<double> progress,
+        CancellationToken token, string sourceDirectory, string updateRoot,
+        Func<Uri, CancellationToken, Task<HttpResponseMessage>> fetch)
     {
-        if (!IsPackaged || release.Version <= ReleaseUpdateService.CurrentVersion ||
+        token.ThrowIfCancellationRequested();
+        if (!ValidateDirectory(sourceDirectory, ReleaseUpdateService.CurrentVersion) ||
+            release.Version <= ReleaseUpdateService.CurrentVersion ||
             release.PackageBytes <= 0 || release.PackageBytes > MaxDownloadBytes)
             throw new InvalidOperationException("Version portable ou paquet invalide.");
 
-        EnsureNormalDirectory(Root);
-        EnsureNormalDirectory(Versions);
+        string versionsDirectory = Path.Combine(updateRoot, "Versions");
+        EnsureNormalDirectory(updateRoot);
+        EnsureNormalDirectory(versionsDirectory);
         string id = Guid.NewGuid().ToString("N");
-        string staging = Path.Combine(Versions, ".staging-" + id);
-        string final = Path.Combine(Versions, "v" + release.Version + "-" + id);
+        string staging = Path.Combine(versionsDirectory, ".staging-" + id);
+        string final = Path.Combine(versionsDirectory, "v" + release.Version + "-" + id);
         EnsureNormalDirectory(staging);
         string zip = Path.Combine(staging, "package.zip");
         string payload = Path.Combine(staging, "payload");
@@ -187,7 +197,7 @@ internal static class PortableUpdateInstaller
         {
             string url = "https://github.com/LordKenny/ESALTclip/releases/download/v" + release.Version + "/ESALTClip-win-x64.zip";
             byte[] expected;
-            using (var response = await GetAsync(new Uri(url + ".sha256"), token).ConfigureAwait(false))
+            using (var response = await fetch(new Uri(url + ".sha256"), token).ConfigureAwait(false))
             using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
             using (var output = new MemoryStream())
             {
@@ -203,7 +213,7 @@ internal static class PortableUpdateInstaller
                 if (!match.Success) throw new IOException("Somme SHA-256 invalide.");
                 expected = Convert.FromHexString(match.Groups[1].Value);
             }
-            using (var response = await GetAsync(new Uri(url), token).ConfigureAwait(false))
+            using (var response = await fetch(new Uri(url), token).ConfigureAwait(false))
             using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
             using (var output = new FileStream(zip, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
@@ -237,11 +247,11 @@ internal static class PortableUpdateInstaller
                 throw new IOException("Le paquet ne contient pas la version attendue d’ESALT Clip.");
 
             // Keep a bundled FFmpeg installation, including its notices, without changing the original.
-            CopyKnownDirectory(Path.Combine(AppContext.BaseDirectory, "ffmpeg"), Path.Combine(payload, "ffmpeg"), token);
-            CopyKnownDirectory(Path.Combine(AppContext.BaseDirectory, "ThirdParty", "FFmpeg"), Path.Combine(payload, "ThirdParty", "FFmpeg"), token);
+            CopyKnownDirectory(Path.Combine(sourceDirectory, "ffmpeg"), Path.Combine(payload, "ffmpeg"), token);
+            CopyKnownDirectory(Path.Combine(sourceDirectory, "ThirdParty", "FFmpeg"), Path.Combine(payload, "ThirdParty", "FFmpeg"), token);
             foreach (string tool in new[] { "ffmpeg.exe", "ffprobe.exe" })
             {
-                string source = Path.Combine(AppContext.BaseDirectory, tool);
+                string source = Path.Combine(sourceDirectory, tool);
                 string target = Path.Combine(payload, tool);
                 if (File.Exists(source) && !IsReparse(source) && !File.Exists(target))
                     File.Copy(source, target);

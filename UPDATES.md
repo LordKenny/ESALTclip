@@ -13,3 +13,6 @@ Retour manuel : fermer ESALT Clip puis lancer l'ancien ESALTClip.exe avec l'argu
 
 ## Publication
 Un tag vX.Y.Z correspondant au csproj prépare une release brouillon et le ZIP autonome Windows x64 + SHA-256. FFmpeg non inclus dans le ZIP CI. Ne publier qu'après compilation et tests sur Windows. Tester deux versions portables différentes, le téléchargement corrompu, annulation, réseau hors ligne, replay actif, export en cours, redémarrage et retour manuel. Aucune publication stable automatique.
+
+## Tests CI isolés
+Le workflow Test portable updater compile deux ZIP de test (0.3.8 et 0.3.9) sans tag ni release. Le même code de préparation est exercé avec un transport local simulant les réponses GitHub : intégrité, taille, annulation, version, extraction et conservation de l'ancienne installation. Les tests ne lancent pas l'interface ni ne simulent une session de jeu ; ceux-ci restent des tests manuels. Les ZIP de test ne constituent pas une release publique.
