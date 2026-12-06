@@ -514,6 +514,7 @@ public partial class MainWindow : Window
 
         ApplyOverlaySettings();
         DiscordPresenceCheckBox.IsChecked = _settings.DiscordPresenceEnabled;
+        Cs2MatchPresenceCheckBox.IsChecked = _settings.Cs2MatchPresenceEnabled;
         RefreshDiscordPresence();
         NotificationEnabledCheckBox.IsChecked =
             _settings.NotificationEnabled;
@@ -629,6 +630,7 @@ public partial class MainWindow : Window
 
         ReadOverlaySettings();
         _settings.DiscordPresenceEnabled = DiscordPresenceCheckBox.IsChecked == true;
+        _settings.Cs2MatchPresenceEnabled = Cs2MatchPresenceCheckBox.IsChecked == true;
         RefreshDiscordPresence();
         _settings.NotificationEnabled =
             NotificationEnabledCheckBox.IsChecked == true;

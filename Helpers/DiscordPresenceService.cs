@@ -10,7 +10,8 @@ internal sealed class DiscordPresenceService : IDisposable
     // Public application identifier, not a credential.
     internal const string ApplicationId = "1579237176355463180";
     private DiscordRpcClient? _client;
-    private (int Pid,string Name,bool Replay)? _last;
+    private (int Pid,string Name,string State)? _last;
+    private long _nextUpdate;
     private DateTime _started;
     private DateTime _nextAttempt;
     private bool _disposed;
@@ -29,7 +30,7 @@ internal sealed class DiscordPresenceService : IDisposable
         return text.Length<2?"Jeu en cours":text.ToString();
     }
 
-    internal string Update(bool enabled,DetectedGame? game,bool replay)
+    internal string Update(bool enabled,DetectedGame? game,bool replay,string? match=null)
     {
         if(_disposed)return "Désactivé.";
         if(!enabled || game is null || (!game.LikelyGame && !game.Manual))
@@ -40,7 +41,7 @@ internal sealed class DiscordPresenceService : IDisposable
         if(string.IsNullOrWhiteSpace(ApplicationId))return "Identifiant de l’application Discord ESALT à configurer.";
         try
         {
-            var desired=(game.Pid,Limit(game.Name),replay);
+            var desired=(game.Pid,Limit(game.Name),Limit(match??(replay?"Replay instantané actif":"Session de jeu")));
             if(_client is null)
             {
                 if(DateTime.UtcNow<_nextAttempt)return "En attente de Discord.";
@@ -48,17 +49,18 @@ internal sealed class DiscordPresenceService : IDisposable
                 _client=new DiscordRpcClient(ApplicationId);
                 if(!_client.Initialize()){Stop();return "Connexion Discord indisponible.";}
             }
-            if(_last!=desired)
+            if(_last!=desired&&(_last is null||_last.Value.Pid!=game.Pid||Environment.TickCount64>=_nextUpdate))
             {
                 if(_last is null||_last.Value.Pid!=game.Pid)_started=DateTime.UtcNow;
                 _client.SetPresence(new RichPresence
                 {
                     Details=desired.Item2,
-                    State=replay?"Replay instantané actif":"Session de jeu",
+                    State=desired.Item3,
                     Timestamps=new Timestamps(_started),
                     Assets=new Assets{LargeImageKey="esalt",LargeImageText="ESALT Clip"}
                 });
                 _last=desired;
+                _nextUpdate=Environment.TickCount64+5000;
             }
             return "Activité préparée · Discord doit être ouvert et le partage d’activité autorisé.";
         }

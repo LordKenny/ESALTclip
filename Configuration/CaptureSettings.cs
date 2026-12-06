@@ -36,6 +36,8 @@ public sealed class CaptureSettings
     public bool SeparateApplicationAudio { get; set; } = false;
     public bool AutoDetectGame { get; set; } = true;
     public bool DiscordPresenceEnabled { get; set; } = false;
+    public bool Cs2MatchPresenceEnabled { get; set; }
+    public string Cs2GsiToken { get; set; } = "";
     public int GameDetectionSettingsVersion { get; set; }
 
     public List<string> TrackedApplications { get; set; } =
