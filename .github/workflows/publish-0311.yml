@@ -1,0 +1,53 @@
+name: Publish ESALT Clip 0.3.11
+on:
+  push:
+    branches: ['release/v0.3.11']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: esalt-release-v0311
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'LordKenny/ESALTclip'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish previously validated Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.3.11'
+          $source = 'f7ab0b7392dbc1c3c885ea6b652825ff9c1f17a3'
+          $run = gh run view 47681170029 --json conclusion,headSha | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.headSha -ne $source) { throw 'Build not validated' }
+          $test = gh run view 47681169946 --json conclusion,headSha | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $test.conclusion -ne 'success' -or $test.headSha -ne $source) { throw 'Updater tests not validated' }
+          gh run download 47681170029 -n ESALTClip-win-x64 -D package
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = 'package/ESALTClip-win-x64.zip'
+          $checksum = "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content $checksum -Raw).Trim() -cne "$hash  ESALTClip-win-x64.zip") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-Content verify/ESALTClip.portable -Raw).Trim() -cne '0.3.11') { throw 'Unexpected version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path verify/ESALTClip.dll).Path).Version.ToString(3) -cne '0.3.11') { throw 'Unexpected assembly version' }
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to replace it.' }
+          $notes = @'
+          - Petite notification de mise à jour dans ESALT, sans popup Windows ni retour bureau.
+          - Téléchargement possible avec le replay actif.
+          - Arrêt automatique du replay au clic sur Installer et redémarrer.
+          - Nettoyage des anciennes versions gérées après activation de la nouvelle ; dossier portable initial et fichiers inconnus conservés.
+          - Pense à sauvegarder le tampon du replay avant installation. Les enregistrements et exports en cours doivent être terminés.
+          - Compilation Windows et tests automatisés réussis. Notification et redémarrage à vérifier sur un PC réel.
+          - FFmpeg/ffprobe compatibles requis, non inclus.
+          '@
+          gh release create $tag $zip $checksum --target $source --draft --title "ESALT Clip 0.3.11" --notes "$notes"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
+          gh release edit $tag --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
