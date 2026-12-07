@@ -254,7 +254,7 @@ public sealed partial class AudioStudioView
         finally
         {
             try{File.Delete(pending);}catch(Exception ex){Debug.WriteLine(ex);}
-            _exportCancellation=null;_exporting=false;_library.IsEnabled=!_closed;UpdateButtons();if(_active&&!_closed)RefreshLibrary();
+            _exportCancellation=null;_exporting=false;SuspendPreviewIfIdle();_library.IsEnabled=!_closed;UpdateButtons();if(_active&&!_closed)RefreshLibrary();
         }
     }
     private void ReleaseMontage()

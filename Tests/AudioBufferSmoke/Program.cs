@@ -2,6 +2,7 @@ using ClipForge.Audio;
 static void Check(bool ok,string message){if(!ok)throw new Exception(message);Console.WriteLine("PASS "+message);}
 const int rate=384000, align=8, block=7680;
 int Bytes(int ms)=>rate*ms/1000;
+Check(AudioBufferPolicy.CapacityMs >= 4 * AudioBufferPolicy.HighMs,"FIFO capacity retains burst headroom");
 var gate=new AudioBufferPolicy();
 Check(!gate.Prepare(Bytes(40),rate,align,block,out _),"Wait for reserve");
 Check(gate.Prepare(Bytes(100),rate,align,block,out int d)&&d==0,"Start at 100ms");

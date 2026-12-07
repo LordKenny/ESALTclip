@@ -62,17 +62,22 @@ public partial class MainWindow : Window
         InitializeMotion();
         InitializeUpdates();
         Closed += (_, _) => DisposeDiscordPresence();
-        StateChanged += (_, _) =>
-        {
-            if (IsVisible && WindowState != WindowState.Minimized && !_shutdownInProgress)
-                UpdateReplayControls();
-        };
-        IsVisibleChanged += (_, _) =>
-        {
-            if (IsVisible && WindowState != WindowState.Minimized && !_shutdownInProgress)
-                UpdateReplayControls();
-        };
+        StateChanged += (_, _) => UpdateBackgroundMemoryState();
+        IsVisibleChanged += (_, _) => UpdateBackgroundMemoryState();
         RefreshAudioDevices();
+    }
+
+    private void UpdateBackgroundMemoryState()
+    {
+        if (_shutdownInProgress || _closeRequested) return;
+        if (!IsVisible || WindowState == WindowState.Minimized)
+        {
+            _audioStudioView?.DeactivatePage();
+            return;
+        }
+        if (ClipsPage.Visibility == Visibility.Visible)
+            _audioStudioView?.ActivatePage();
+        UpdateReplayControls();
     }
 
     private readonly DispatcherTimer _replayMonitor = new()

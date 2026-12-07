@@ -30,6 +30,19 @@ public sealed class ClipTile : Grid
     private static readonly Dictionary<string,Preview> Cache=new(StringComparer.OrdinalIgnoreCase);
     private static readonly Queue<string> Order=new();
     private static readonly object CacheLock=new();
+    private const int CacheLimit=24;
+    private static int CacheGeneration;
+    internal static void ClearPreviewCache()
+    {
+        lock(CacheLock){Cache.Clear();Order.Clear();CacheGeneration++;}
+    }
+
+    private void ReleasePreview()
+    {
+        _request?.Cancel();
+        _image.Source=null;
+        _duration.Text="";
+    }
 
     public ClipTile()
     {
@@ -41,8 +54,8 @@ public sealed class ClipTile : Grid
         preview.Children.Add(duration);
         stack.Children.Add(new Border{CornerRadius=new CornerRadius(5),ClipToBounds=true,Child=preview});
         _title.Margin=new Thickness(0,6,0,3);stack.Children.Add(_title);stack.Children.Add(_detail);
-        Children.Add(stack);Loaded+=(_,_)=>Start();Unloaded+=(_,_)=>_request?.Cancel();
-        IsVisibleChanged+=(_,_)=>{if(IsVisible)Start();else _request?.Cancel();};
+        Children.Add(stack);Loaded+=(_,_)=>Start();Unloaded+=(_,_)=>ReleasePreview();
+        IsVisibleChanged+=(_,_)=>{if(IsVisible)Start();else ReleasePreview();};
     }
     private static void Changed(DependencyObject d,DependencyPropertyChangedEventArgs e)
     {
@@ -61,7 +74,8 @@ public sealed class ClipTile : Grid
             var info=new FileInfo(file);
             string key=file+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks;
             Preview? result;
-            lock(CacheLock)Cache.TryGetValue(key,out result);
+            int generation;
+            lock(CacheLock){generation=CacheGeneration;Cache.TryGetValue(key,out result);}
             if(result is null)
             {
                 await Gate.WaitAsync(cts.Token);
@@ -73,8 +87,11 @@ public sealed class ClipTile : Grid
                         result=await Task.Run(()=>ReadPreview(file,cts.Token),cts.Token);
                         lock(CacheLock)
                         {
-                            if(!Cache.ContainsKey(key)){Cache[key]=result;Order.Enqueue(key);}
-                            while(Order.Count>64)Cache.Remove(Order.Dequeue());
+                            if(generation==CacheGeneration&&!cts.IsCancellationRequested)
+                            {
+                                if(!Cache.ContainsKey(key)){Cache[key]=result;Order.Enqueue(key);}
+                                while(Order.Count>CacheLimit)Cache.Remove(Order.Dequeue());
+                            }
                         }
                     }
                 }

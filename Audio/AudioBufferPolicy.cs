@@ -6,6 +6,9 @@ namespace ClipForge.Audio;
 internal sealed class AudioBufferPolicy
 {
     internal const int PrimeMs = 100, HighMs = 500, TargetMs = 180;
+    // Keep four times the high-water threshold to tolerate scheduling stalls
+    // without retaining a large default FIFO for each independent audio source.
+    internal const int CapacityMs = 2000;
     private bool _ready;
     private long _underruns, _discardedBytes;
     internal long Underruns => Interlocked.Read(ref _underruns);

@@ -172,6 +172,7 @@ public sealed class ReplayCaptureService
             var buffer = new BufferedWaveProvider(
                 capture.WaveFormat)
             {
+                BufferDuration = TimeSpan.FromMilliseconds(AudioBufferPolicy.CapacityMs),
                 DiscardOnBufferOverflow = true,
                 ReadFully = true
             };

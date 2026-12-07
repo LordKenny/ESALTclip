@@ -74,6 +74,7 @@ public sealed partial class AudioStudioView : UserControl
     private double _audioStart;
 
     private bool _ready;
+    private bool _previewSuspended;
     private bool _loading;
     private bool _playing;
     private bool _updatingTimeline;
@@ -495,6 +496,20 @@ public sealed partial class AudioStudioView : UserControl
             if (_closed || _clipPath is null)
                 return;
 
+            // Reopening an unloaded preview must not reset cuts, imported sounds,
+            // undo history or the current montage position.
+            if (_previewSuspended)
+            {
+                _previewSuspended = false;
+                _ready = true;
+                _video.Pause();
+                _video.Position = TimeSpan.FromSeconds(SourceTime(_position));
+                UpdateTime();
+                UpdateButtons();
+                SuspendPreviewIfIdle();
+                return;
+            }
+
             if (_video.NaturalDuration.HasTimeSpan)
             {
                 _duration =
@@ -524,6 +539,7 @@ public sealed partial class AudioStudioView : UserControl
             _status.Text = _tracks.Count > 1
                 ? $"{_tracks.Count} pistes independantes disponibles."
                 : "Clip charge.";
+            SuspendPreviewIfIdle();
         };
 
         _video.MediaEnded += (_, _) =>
@@ -593,6 +609,24 @@ public sealed partial class AudioStudioView : UserControl
         if (_closed || _active) return;
         _active = true;
         RefreshLibrary();
+        if (_previewSuspended && _clipPath is not null)
+        {
+            _video.Source = new Uri(_clipPath, UriKind.Absolute);
+            _video.Pause();
+        }
+    }
+
+    // Only the native video decoder is released; the edit and audio files stay
+    // intact. Never interrupt a load/export or dispose an unsaved montage.
+    private void SuspendPreviewIfIdle()
+    {
+        if (_active || _closed || !_ready || _loading || _exporting || _clipPath is null) return;
+        _previewSuspended = true;
+        _ready = false;
+        DisposeOutput();
+        _video.Close();
+        _video.Source = null;
+        UpdateButtons();
     }
 
     public void DeactivatePage()
@@ -617,6 +651,17 @@ public sealed partial class AudioStudioView : UserControl
         finally
         {
             SavePreferences();
+            SuspendPreviewIfIdle();
+            // Drop recycled item containers and decoded thumbnails while hidden.
+            // Selection is reconstructed from _clipPath when the page reopens.
+            _refreshingLibrary = true;
+            try
+            {
+                _library.ItemsSource = null;
+                _allClips = [];
+                ClipForge.Editor.ClipTile.ClearPreviewCache();
+            }
+            finally { _refreshingLibrary = false; }
         }
     }
 
@@ -925,6 +970,7 @@ public sealed partial class AudioStudioView : UserControl
         {
             _loadCancellation = null;
             _loading = false;
+            SuspendPreviewIfIdle();
             if (!_closed)
             {
                 _library.IsEnabled = true;
@@ -1078,6 +1124,7 @@ public sealed partial class AudioStudioView : UserControl
             try { File.Delete(pending); } catch (IOException) { }
             _exportCancellation = null;
             _exporting = false;
+            SuspendPreviewIfIdle();
             _library.IsEnabled = !_closed;
             UpdateButtons();
             if (_active && !_closed) RefreshLibrary();
@@ -1319,6 +1366,7 @@ public sealed partial class AudioStudioView : UserControl
         CancelScrub();
         SavePreferences();
         _mixDirty = false;
+        _previewSuspended = false;
         _ready = false;
         _playing = false;
         _clipPath = null;
