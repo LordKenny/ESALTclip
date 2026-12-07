@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-  <ItemGroup><Compile Include="../../Editor/MontageEdit.cs" Link="MontageEdit.cs"/><Compile Include="../../Editor/MontagePcmMixer.cs" Link="MontagePcmMixer.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../../Editor/MontageEdit.cs" Link="MontageEdit.cs"/><Compile Include="../../Editor/MontagePcmMixer.cs" Link="MontagePcmMixer.cs"/><Compile Include="../../Helpers/BoundedToolOutput.cs" Link="BoundedToolOutput.cs"/></ItemGroup>
 </Project>

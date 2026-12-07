@@ -145,8 +145,8 @@ internal static class VideoEncoder
         CaptureDiagnostics.Command("Encoder probe", info);
         var elapsed=Stopwatch.StartNew();
         using var process = Process.Start(info) ?? throw new InvalidOperationException("FFmpeg ne démarre pas.");
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
+        var stdout = BoundedToolOutput.ReadAsync(process.StandardOutput,65536,keepTail:true);
         try
         {
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
@@ -158,8 +158,8 @@ internal static class VideoEncoder
             await Task.WhenAll(stderr, stdout);
             return "délai de test dépassé";
         }
-        string error = (await stderr).Trim();
-        string progress=await stdout;
+        string error = (await stderr).Text.Trim();
+        string progress=(await stdout).Text;
         CaptureDiagnostics.Write($"Probe exit={process.ExitCode}; elapsed={elapsed.Elapsed.TotalSeconds:0.00}s; {error}");
         if (process.ExitCode == 0)
         {

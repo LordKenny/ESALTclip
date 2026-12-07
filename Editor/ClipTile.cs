@@ -132,12 +132,13 @@ public sealed class ClipTile : Grid
         foreach(var arg in args)psi.ArgumentList.Add(arg);
         using var p=Process.Start(psi)??throw new IOException("FFmpeg indisponible");
         try{p.PriorityClass=ProcessPriorityClass.BelowNormal;}catch(Exception){}
-        var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+        var stdout=BoundedToolOutput.ReadAsync(p.StandardOutput,8192,keepTail:false);var stderr=BoundedToolOutput.ReadAsync(p.StandardError,8192,keepTail:true);
         try{await p.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(12));}
         catch(Exception ex) when(ex is TimeoutException or OperationCanceledException)
-        {try{if(!p.HasExited)p.Kill(true);}catch(Exception){}await p.WaitForExitAsync();throw;}
-        string output=await stdout,error=await stderr;
-        if(p.ExitCode!=0)throw new IOException(error);
-        return output;
+        {try{if(!p.HasExited)p.Kill(true);}catch(Exception){}await p.WaitForExitAsync();await Task.WhenAll(stdout,stderr);throw;}
+        var output=await stdout;var error=await stderr;
+        if(p.ExitCode!=0)throw new IOException(error.Text);
+        if(output.Truncated)throw new IOException("Métadonnées trop volumineuses.");
+        return output.Text;
     }
 }

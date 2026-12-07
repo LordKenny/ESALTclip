@@ -156,10 +156,10 @@ public sealed class VideoCaptureService
             using var process = Process.Start(info)
                 ?? throw new InvalidOperationException("Impossible de démarrer le mixage.");
             ClipForge.Helpers.BackgroundProcessPriority.TryLower(process);
-            var errorTask = process.StandardError.ReadToEndAsync();
+            var errorTask = ClipForge.Helpers.BoundedToolOutput.ReadAsync(process.StandardError, 8192, keepTail: true);
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(10)); }
-            catch (TimeoutException) { if (!process.HasExited) process.Kill(true); await process.WaitForExitAsync(); throw; }
-            string errors = await errorTask;
+            catch (TimeoutException) { if (!process.HasExited) process.Kill(true); await process.WaitForExitAsync(); await errorTask; throw; }
+            string errors = (await errorTask).Text;
             if (process.ExitCode != 0) throw new InvalidOperationException(errors);
             File.Move(pendingPath, outputPath);
         }

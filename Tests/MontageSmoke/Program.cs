@@ -1,4 +1,5 @@
 using ClipForge.Editor;
+using ClipForge.Helpers;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -17,6 +18,22 @@ static async Task<string> Run(string command, params string[] arguments)
     await p.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(2));
     if (p.ExitCode != 0) throw new Exception(await stderr);
     return await stdout;
+}
+string longOutput = string.Concat(Enumerable.Range(0,10000).Select(i => (char)('a'+i%26)));
+using(var prefixReader = new StringReader(longOutput))
+{
+    var prefix = await BoundedToolOutput.ReadAsync(prefixReader, 123, false);
+    Require(prefix.Truncated && prefix.Text == longOutput[..123] && prefixReader.Peek() == -1,"bounded prefix drains entire pipe");
+}
+using(var tailReader = new StringReader(longOutput))
+{
+    var tail = await BoundedToolOutput.ReadAsync(tailReader, 127, true);
+    Require(tail.Truncated && tail.Text == longOutput[^127..] && tailReader.Peek() == -1,"bounded tail preserves final error");
+}
+using(var exactReader = new StringReader("12345678"))
+{
+    var exact = await BoundedToolOutput.ReadAsync(exactReader, 8, true);
+    Require(!exact.Truncated && exact.Text == "12345678","exact limit preserved");
 }
 using (var raw = new MemoryStream())
 using (var extra = new MemoryStream())

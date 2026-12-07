@@ -782,7 +782,7 @@ public sealed class ReplayCaptureService
                     "Impossible d'exporter le clip.");
 
             ClipForge.Helpers.BackgroundProcessPriority.TryLower(process);
-            var errorTask = process.StandardError.ReadToEndAsync();
+            var errorTask = ClipForge.Helpers.BoundedToolOutput.ReadAsync(process.StandardError, 8192, keepTail: true);
             try
             {
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(3));
@@ -791,9 +791,10 @@ public sealed class ReplayCaptureService
             {
                 if (!process.HasExited) process.Kill(true);
                 await process.WaitForExitAsync();
+                await errorTask;
                 throw new TimeoutException("L’export a dépassé le délai autorisé.");
             }
-            string errors = await errorTask;
+            string errors = (await errorTask).Text;
 
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(errors);
