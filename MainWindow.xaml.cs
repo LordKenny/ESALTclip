@@ -163,7 +163,7 @@ public partial class MainWindow : Window
         HomeReplayDuration.Text = $"{(_replay.IsRunning ? _activeReplaySeconds : _settings.ReplaySeconds)} sec";
         var configuredSource = CaptureSourceComboBox.Items.OfType<CaptureTarget>()
             .FirstOrDefault(source => source.Key == _settings.CaptureSourceKey);
-        HomeSourceText.Text = configuredSource?.Label ?? _settings.CaptureSourceKey;
+        HomeSourceText.Text = configuredSource?.Label ?? (_settings.CaptureSourceKey == "gpu" ? "Écran GPU direct" : _settings.CaptureSourceKey);
         HomeProfileText.Text = $"{_settings.FPS} FPS · {_settings.Hotkey}";
     }
 
@@ -301,12 +301,37 @@ public partial class MainWindow : Window
             "Pilote le replay et les enregistrements manuels.");
     }
 
+    private bool _settingsListsInitialized;
+    private bool _applicationOptionsLoaded;
+    private bool _recognizerOptionsLoaded;
+
     private void SettingsNav_Click(
         object sender, RoutedEventArgs e)
     {
+        if (!_settingsListsInitialized)
+        {
+            _settingsListsInitialized = true;
+            RefreshCaptureSources(_settings.CaptureSourceKey);
+            RefreshApplications();
+            LoadVoiceRecognizers();
+        }
         ShowPage(SettingsPage, SettingsNav,
             "Paramètres",
             "Un profil à ta mesure : vidéo, son et raccourcis.");
+    }
+
+    private void LoadVoiceRecognizers()
+    {
+        try
+        {
+            var voices = VoiceCommandService.Recognizers();
+            VoiceRecognizerComboBox.ItemsSource = voices;
+            VoiceRecognizerComboBox.SelectedItem = voices.FirstOrDefault(r => r.Id == _settings.VoiceRecognizerId)
+                ?? voices.FirstOrDefault(r => r.Culture.Name == "en-US") ?? voices.FirstOrDefault();
+            _recognizerOptionsLoaded = true;
+            if (voices.Count == 0) VoiceStatusText.Text = "Installe une langue de reconnaissance vocale Windows.";
+        }
+        catch (Exception ex) { VoiceStatusText.Text = ex.Message; }
     }
 
     private void OpenDiagnostics_Click(object sender, RoutedEventArgs e)
@@ -530,25 +555,15 @@ public partial class MainWindow : Window
         HotkeyTextBox.Text = _settings.Hotkey;
         AutoStartReplayCheckBox.IsChecked = _settings.AutoStartReplay;
 
-        RefreshCaptureSources(_settings.CaptureSourceKey);
+        // Capture resolves its own source. Populate expensive configuration lists
+        // only if the settings page is opened; a replay does not need these controls.
         VoiceEnabledCheckBox.IsChecked = _settings.VoiceEnabled;
         VoicePhraseTextBox.Text = _settings.VoicePhrase;
-        try
-        {
-            var voices = VoiceCommandService.Recognizers();
-            VoiceRecognizerComboBox.ItemsSource = voices;
-            VoiceRecognizerComboBox.SelectedItem = voices.FirstOrDefault(r => r.Id == _settings.VoiceRecognizerId)
-                ?? voices.FirstOrDefault(r => r.Culture.Name == "en-US") ?? voices.FirstOrDefault();
-            if (voices.Count == 0) VoiceStatusText.Text = "Installe une langue de reconnaissance vocale Windows.";
-        }
-        catch (Exception ex) { VoiceStatusText.Text = ex.Message; }
 
         SeparateAudioCheckBox.IsChecked =
             _settings.SeparateApplicationAudio;
         AutoDetectGameCheckBox.IsChecked = _settings.AutoDetectGame;
         if (!_settings.AutoDetectGame) ResetGameDetection();
-
-        RefreshApplications();
 
         ApplyOverlaySettings();
         DiscordPresenceCheckBox.IsChecked = _settings.DiscordPresenceEnabled;
@@ -679,7 +694,9 @@ public partial class MainWindow : Window
         _settings.SeparateApplicationAudio =
             SeparateAudioCheckBox.IsChecked == true;
 
-        var selectedApps = TrackedAppsList.SelectedItems.Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var selectedApps = (_applicationOptionsLoaded
+            ? TrackedAppsList.SelectedItems.Cast<string>()
+            : _settings.TrackedApplications).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         bool autoGame = AutoDetectGameCheckBox.IsChecked == true;
         if (selectedApps.Count > (autoGame ? 2 : 3))
             throw new InvalidOperationException(autoGame ? "Jeu automatique : sélectionne deux applications supplémentaires maximum." : "Sélectionne trois applications maximum.");
@@ -691,7 +708,8 @@ public partial class MainWindow : Window
         if (CaptureSourceComboBox.SelectedItem is CaptureTarget source) _settings.CaptureSourceKey = source.Key;
         _settings.VoiceEnabled = VoiceEnabledCheckBox.IsChecked == true;
         _settings.VoicePhrase = VoicePhraseTextBox.Text.Trim();
-        _settings.VoiceRecognizerId = (VoiceRecognizerComboBox.SelectedItem as System.Speech.Recognition.RecognizerInfo)?.Id ?? "";
+        if (_recognizerOptionsLoaded && VoiceRecognizerComboBox.SelectedItem is System.Speech.Recognition.RecognizerInfo recognizer)
+            _settings.VoiceRecognizerId = recognizer.Id;
         if (_settings.VoiceEnabled && string.IsNullOrWhiteSpace(_settings.VoicePhrase)) throw new InvalidOperationException("Saisis une commande vocale.");
 
         _settings.MenuAnimationsEnabled = MenuAnimationsCheckBox.IsChecked == true;
@@ -1041,7 +1059,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _notificationPlayer.Close();
+            _notificationPlayer?.Close();
             _closingAfterReplay = true;
 
             _ = Dispatcher.BeginInvoke(
@@ -1049,7 +1067,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private readonly MediaPlayer _notificationPlayer = new();
+    private MediaPlayer? _notificationPlayer;
+    private MediaPlayer NotificationPlayer()
+    {
+        if (_notificationPlayer is not null) return _notificationPlayer;
+        var player = new MediaPlayer();
+        player.MediaEnded += (_, _) => player.Close();
+        player.MediaFailed += (_, _) => player.Close();
+        _notificationPlayer = player;
+        return player;
+    }
 
     private void PlayNotificationSound()
     {
@@ -1061,8 +1088,8 @@ public partial class MainWindow : Window
 
         try
         {
-            _notificationPlayer.Stop();
-            _notificationPlayer.Close();
+            _notificationPlayer?.Stop();
+            _notificationPlayer?.Close();
 
             string path = _settings.NotificationSoundPath;
 
@@ -1077,14 +1104,11 @@ public partial class MainWindow : Window
 
             if (System.IO.File.Exists(path))
             {
-                _notificationPlayer.Open(
-                    new Uri(path, UriKind.Absolute));
-
-                _notificationPlayer.Volume =
-                    NotificationVolumeSlider.Value / 100.0;
-
-                _notificationPlayer.Position = TimeSpan.Zero;
-                _notificationPlayer.Play();
+                var player = NotificationPlayer();
+                player.Open(new Uri(path, UriKind.Absolute));
+                player.Volume = NotificationVolumeSlider.Value / 100.0;
+                player.Position = TimeSpan.Zero;
+                player.Play();
             }
             else
             {
@@ -1154,8 +1178,8 @@ public partial class MainWindow : Window
     private void ResetNotificationSound_Click(
         object sender, RoutedEventArgs e)
     {
-        _notificationPlayer.Stop();
-        _notificationPlayer.Close();
+        _notificationPlayer?.Stop();
+        _notificationPlayer?.Close();
 
         _settings.NotificationSoundPath = "";
 
@@ -1184,6 +1208,7 @@ public partial class MainWindow : Window
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase).ToList();
             TrackedAppsList.ItemsSource = names;
             foreach (var name in names.Where(n => selected.Contains(n, StringComparer.OrdinalIgnoreCase))) TrackedAppsList.SelectedItems.Add(name);
+            _applicationOptionsLoaded = true;
 
             ApplicationAudioStatusText.Text =
                 $"{ApplicationAudioComboBox.Items.Count} application(s) detectee(s).";

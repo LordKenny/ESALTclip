@@ -757,11 +757,10 @@ public sealed partial class AudioStudioView : UserControl
                 $"Impossible de lancer {tool}.");
 
         ClipForge.Helpers.BackgroundProcessPriority.TryLower(process);
-        var stdout =
-            process.StandardOutput.ReadToEndAsync();
-
-        var stderr =
-            process.StandardError.ReadToEndAsync();
+        // Most calls are FFmpeg exports with no stdout. ffprobe JSON has a
+        // bounded allowance; both pipes must still be drained to avoid deadlock.
+        var stdout = ClipForge.Helpers.BoundedToolOutput.ReadAsync(process.StandardOutput, 1024 * 1024, keepTail: false);
+        var stderr = ClipForge.Helpers.BoundedToolOutput.ReadAsync(process.StandardError, 8192, keepTail: true);
 
         try
         {
@@ -774,19 +773,21 @@ public sealed partial class AudioStudioView : UserControl
                 process.Kill(true);
 
             await process.WaitForExitAsync();
+            await Task.WhenAll(stdout, stderr);
 
             if (ex is OperationCanceledException) throw;
             throw new InvalidOperationException(
                 $"{tool} ne répond pas.");
         }
 
-        string output = await stdout;
-        string errors = await stderr;
+        var output = await stdout;
+        var errors = await stderr;
 
         if (process.ExitCode != 0)
-            throw new InvalidOperationException(errors);
-
-        return output;
+            throw new InvalidOperationException(errors.Text);
+        if (output.Truncated)
+            throw new InvalidOperationException("Réponse de l’outil trop volumineuse.");
+        return output.Text;
     }
 
     private static async Task<List<AudioStream>> ProbeAsync(

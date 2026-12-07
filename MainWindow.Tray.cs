@@ -63,7 +63,6 @@ public partial class MainWindow
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
-            if (ClipsPage.Visibility == Visibility.Visible) _audioStudioView?.ActivatePage();
             if (_tray is not null) _tray.Visible = false;
             Show();
             WindowState = WindowState.Minimized;

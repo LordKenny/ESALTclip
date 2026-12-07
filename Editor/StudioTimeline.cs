@@ -76,7 +76,7 @@ internal sealed class StudioTimeline : FrameworkElement
     }
     private void QueueWaves()
     {
-        if (_wavesSuspended) return;
+        if (_wavesSuspended || !_lanes.Any(l => l.Pcm is not null)) return;
         _waveCancellation ??= new CancellationTokenSource();
         foreach (var lane in _lanes)
             if (lane.Pcm is string file && !_waves.ContainsKey(file) && _pending.Add(file))
