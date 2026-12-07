@@ -40,3 +40,8 @@ Exemples dans PowerShell depuis la racine du dépôt :
 Mesurer au repos, replay 60 FPS minimisé, ouverture/fermeture du studio 20 fois, lecture de clips 1080p60/1440p60, export et compression, puis 30 minutes de replay avec sauvegardes. Contrôler App_Private_Mio, Child_Private_Mio, Total_RAM_Mio, Handles ; distinguer VRAM et mémoire système (gestionnaire de tâches / outil GPU). Vérifier que la mémoire privée ne croît pas continuellement après échauffement, que les clips sont lisibles, sans trous audio ni pertes de pistes, que les FPS et les frametimes du jeu ne régressent pas. Vérifier les montages non enregistrés, annulation et réouverture de la prévisualisation après minimisation ; tester AMD/NVIDIA/Intel avant une release.
 
 Les seuils ne sont pas des garanties. Aucun gain RAM global Windows n'a encore été mesuré ici.
+
+
+## GPU benchmark V4 — RTX 3050, 1920x1080 60 FPS, FFmpeg 9.1
+
+Desktop idle, no audio or disk output, 45 seconds per test. Reference repetitions: 3D 5.88/5.81%, NVENC 38.42/37.73%, RAM 97.38/98.03 MiB. Four surfaces: 5.58%, 37.92%, 97.65 MiB, 2700 frames, 22 duplicates, zero drops. Small difference, not a demonstrated game FPS improvement. Eight surfaces increased RAM to 122.60 MiB. Zero latency had 535 duplicates; WGC had 2626 duplicates on static desktop. Multipass disabled had a 100% 3D peak. Retain default capture source, quality, FPS, GOP, cursor and other vendors. Use four surfaces only for native direct DXGI NVENC 60 FPS replay after a sustained probe; original profile remains fallback. The reported 88% desktop peak was not reproduced in the reference tests. Windows game capture and full audio replay remain unverified.
