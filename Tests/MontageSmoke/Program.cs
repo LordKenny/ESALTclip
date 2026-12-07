@@ -32,6 +32,17 @@ using (var extra = new MemoryStream())
     seek.Read(buffer.AsSpan(0,4));
     Require(Math.Abs(buffer[0]-.045f)<.001f&&Math.Abs(buffer[2]-.05f)<.001f,"live seek after cut");
 }
+var boundedUndo = new MontageEdit(10);
+Require(boundedUndo.AddSound("old.wav",1),"initial undo asset");
+boundedUndo.RemoveSound(0);
+Require(boundedUndo.ReferencedSoundFiles().Contains("old.wav"),"removed asset retained for Undo");
+Require(boundedUndo.AddSound("current.wav",1),"current undo asset");
+for(int i=0;i<MontageEdit.MaxUndo+4;i++)
+    Require(boundedUndo.SetSound(0,1,i%2==0?.5:.8),"edit accepted");
+Require(!boundedUndo.ReferencedSoundFiles().Contains("old.wav"),"obsolete asset released after undo eviction");
+int undoCount=0;
+while(boundedUndo.CanUndo){boundedUndo.Undo();undoCount++;}
+Require(undoCount==MontageEdit.MaxUndo,"bounded undo history");
 var trim = new MontageEdit(10);
 Require(trim.Split(4) && trim.AddSound("music.wav", 8), "trim fixture");
 Require(trim.Trim(0,true,1) && Math.Abs(trim.Duration-9)<.001 && Math.Abs(trim.SourceTime(0)-1)<.001 && Math.Abs(trim.Sounds[0].Start-7)<.001,"left ripple trim and sound alignment");

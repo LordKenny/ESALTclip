@@ -24,9 +24,9 @@ public sealed class ProcessAudioTrack
         _excludedPid = excludedPid;
 
         _buffer = new BufferedWaveProvider(
-            WaveFormat.CreateIeeeFloatWaveFormat(48000, 2))
+            WaveFormat.CreateIeeeFloatWaveFormat(48000, 2),
+            TimeSpan.FromMilliseconds(AudioBufferPolicy.CapacityMs))
         {
-            BufferDuration = TimeSpan.FromMilliseconds(AudioBufferPolicy.CapacityMs),
             ReadFully = false,
             DiscardOnBufferOverflow = true
         };

@@ -21,6 +21,9 @@ internal sealed class StudioTimeline : FrameworkElement
     private readonly Dictionary<string, float[]> _waves = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
     private int _generation;
+    private bool _wavesSuspended;
+    private static readonly SemaphoreSlim WaveGate = new(1,1);
+    private CancellationTokenSource? _waveCancellation;
     private VideoPart[] _parts=[];
     private TimelineLane[] _lanes=[];
     private SoundLayer[] _sounds=[];
@@ -67,13 +70,45 @@ internal sealed class StudioTimeline : FrameworkElement
         _lanes=lanes.ToArray(); _selectedPart=selectedPart; _selectedSound=selectedSound;
         if(_fit&&_duration>0)_zoom=Math.Clamp((ActualWidth-Header-8)/_duration,.05,480);
         ClampOffsets(); ExtentsChanged?.Invoke(); InvalidateVisual();
-        foreach(var lane in _lanes)
-            if(lane.Pcm is string file && !_waves.ContainsKey(file) && _pending.Add(file))
-                _=LoadWaveAsync(file,_generation);
+        var referenced = _lanes.Where(l => l.Pcm is not null).Select(l => l.Pcm!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in _waves.Keys.Where(f => !referenced.Contains(f)).ToArray()) _waves.Remove(file);
+        QueueWaves();
     }
+    private void QueueWaves()
+    {
+        if (_wavesSuspended) return;
+        _waveCancellation ??= new CancellationTokenSource();
+        foreach (var lane in _lanes)
+            if (lane.Pcm is string file && !_waves.ContainsKey(file) && _pending.Add(file))
+                _ = LoadWaveAsync(file, _generation, _waveCancellation.Token);
+    }
+
+    private void ClearWaves()
+    {
+        _generation++;
+        _waveCancellation?.Cancel();
+        _waveCancellation?.Dispose();
+        _waveCancellation = null;
+        _waves.Clear();
+        _pending.Clear();
+    }
+
+    internal void SuspendWaves()
+    {
+        _wavesSuspended = true;
+        ClearWaves();
+        InvalidateVisual();
+    }
+
+    internal void ResumeWaves()
+    {
+        _wavesSuspended = false;
+        QueueWaves();
+    }
+
     internal void ClearProject()
     {
-        _fit=true; _generation++; _waves.Clear(); _pending.Clear(); _x=_y=0; _position=0;
+        _fit=true; ClearWaves(); _x=_y=0; _position=0;
         SetProject(null,[],0,-1);
     }
     internal void SetEditable(bool enabled) { _canEdit=enabled; IsEnabled=enabled; if(!enabled)CancelDrag(); }
@@ -238,24 +273,30 @@ internal sealed class StudioTimeline : FrameworkElement
         }
     }
 
-    private async Task LoadWaveAsync(string file,int generation)
+    private async Task LoadWaveAsync(string file,int generation,CancellationToken token)
     {
         try
         {
-            var peaks=await Task.Run(()=>ReadPeaks(file));
-            if(generation==_generation){_waves[file]=peaks;InvalidateVisual();}
+            await WaveGate.WaitAsync(token);
+            float[] peaks;
+            try { peaks=await Task.Run(()=>ReadPeaks(file,token),token); }
+            finally { WaveGate.Release(); }
+            if(generation==_generation && !_wavesSuspended && _lanes.Any(l => string.Equals(l.Pcm,file,StringComparison.OrdinalIgnoreCase)))
+            {_waves[file]=peaks;InvalidateVisual();}
         }
+        catch(OperationCanceledException){}
         catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
         finally{if(generation==_generation)_pending.Remove(file);}
     }
     // Real sampled PCM peaks, independently opened so live audio's file pointer is untouched.
-    private static float[] ReadPeaks(string file)
+    private static float[] ReadPeaks(string file,CancellationToken token)
     {
         using var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
         long frames=stream.Length/8;int bins=(int)Math.Clamp(frames/128,1,1024);
         var peaks=new float[bins];byte[] bytes=new byte[2048];
         for(int i=0;i<bins;i++)
         {
+            token.ThrowIfCancellationRequested();
             long frame=i*frames/bins;stream.Position=frame*8;
             int n=stream.ReadAtLeast(bytes,(int)Math.Min(bytes.Length,(frames-frame)*8),false);
             float peak=0;

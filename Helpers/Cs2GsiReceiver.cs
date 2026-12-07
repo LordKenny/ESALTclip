@@ -50,6 +50,8 @@ internal sealed class Cs2GsiReceiver : IDisposable
 
     private async Task LoopAsync(TcpListener listener,string token,CancellationToken cancel)
     {
+        // One request at a time: reuse a bounded receive buffer for this listener.
+        byte[] buffer = new byte[8192 + 65536];
         while(!cancel.IsCancellationRequested)
         {
             try
@@ -58,17 +60,16 @@ internal sealed class Cs2GsiReceiver : IDisposable
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancel);
                 deadline.CancelAfter(TimeSpan.FromSeconds(4));
                 using var stream=client.GetStream();
-                await ReceiveAsync(stream,token,cancel,deadline.Token);
+                await ReceiveAsync(stream,buffer,token,cancel,deadline.Token);
             }
             catch(OperationCanceledException){if(cancel.IsCancellationRequested)break;}
             catch(Exception ex){if(cancel.IsCancellationRequested)break;Debug.WriteLine("CS2 GSI: "+ex.GetType().Name);}
         }
     }
 
-    private async Task ReceiveAsync(NetworkStream stream,string token,CancellationToken session,CancellationToken deadline)
+    private async Task ReceiveAsync(NetworkStream stream,byte[] buffer,string token,CancellationToken session,CancellationToken deadline)
     {
         const int maxHeader=8192,maxBody=65536;
-        byte[] buffer=new byte[maxHeader+maxBody];
         int used=0,headerEnd=-1;
         while(headerEnd<0&&used<maxHeader)
         {

@@ -608,6 +608,7 @@ public sealed partial class AudioStudioView : UserControl
     {
         if (_closed || _active) return;
         _active = true;
+        _studioTimeline.ResumeWaves();
         RefreshLibrary();
         if (_previewSuspended && _clipPath is not null)
         {
@@ -636,6 +637,7 @@ public sealed partial class AudioStudioView : UserControl
         _dragging = false;
         CancelScrub();
         _timer.Stop();
+        _studioTimeline.SuspendWaves();
         try
         {
             if (_playing) PausePlayback();
@@ -665,6 +667,7 @@ public sealed partial class AudioStudioView : UserControl
         }
     }
 
+    internal bool CanReleaseInactiveStudio => !_active && !_closed && !_loading && !_exporting && _clipPath is null;
     internal bool IsExportingForCompression => _exporting || _loading;
     internal bool BlocksSoftwareUpdate => _loading || _exporting || _clipPath is not null;
 
@@ -892,6 +895,8 @@ public sealed partial class AudioStudioView : UserControl
                     "-y",
                     "-hide_banner",
                     "-loglevel", "error",
+                    "-threads", "1",
+                    "-filter_threads", "1",
                     "-i", audioSource
                 };
 
@@ -906,6 +911,7 @@ public sealed partial class AudioStudioView : UserControl
                         "-ar", "48000",
                         "-ac", "2",
                         "-c:a", "pcm_f32le",
+                        "-threads:a", "1",
                         "-f", "f32le",
                         Path.Combine(
                             _cacheDirectory,

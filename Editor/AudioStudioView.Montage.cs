@@ -107,10 +107,26 @@ public sealed partial class AudioStudioView
     private void Changed()
     {
         if(_edit is null)return;
+        PruneUnusedSounds();
         _montageDirty=true;_duration=_edit.Duration;_selectedPart=Math.Clamp(_selectedPart,0,_edit.Parts.Count-1);
         _position=Math.Clamp(_position,0,_duration);_updatingTimeline=true;_timeline.Maximum=_duration;_updatingTimeline=false;
         Seek(_position);RefreshMontage();_status.Text="Montage modifié · lecture et mixage en direct.";
     }
+    private void PruneUnusedSounds()
+    {
+        if (_edit is null) return;
+        var referenced = _edit.ReferencedSoundFiles();
+        foreach (string file in _sounds.Keys.Where(file => !referenced.Contains(file)).ToArray())
+        {
+            // Files are created only in this project's private PCM cache.
+            _sounds[file].Dispose();
+            _sounds.Remove(file);
+            _labels.Remove(file);
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex); }
+        }
+    }
+
     private void RefreshMontage()
     {
         _addedTracks.Children.Clear();
@@ -203,7 +219,7 @@ public sealed partial class AudioStudioView
         try
         {
             _status.Text="Importation du son…";
-            await RunToolAsync("ffmpeg.exe",["-y","-hide_banner","-loglevel","error","-nostdin","-i",file,"-map","0:a:0","-vn","-ar","48000","-ac","2","-c:a","pcm_f32le","-t",_sourceDuration.ToString("0.######",CultureInfo.InvariantCulture),"-f","f32le",pcm],cts.Token);
+            await RunToolAsync("ffmpeg.exe",["-y","-hide_banner","-loglevel","error","-nostdin","-threads","1","-i",file,"-map","0:a:0","-vn","-ar","48000","-ac","2","-c:a","pcm_f32le","-t",_sourceDuration.ToString("0.######",CultureInfo.InvariantCulture),"-f","f32le",pcm],cts.Token);
             cts.Token.ThrowIfCancellationRequested();if(_closed||_edit!=edit)return;
             var stream=File.OpenRead(pcm);if(stream.Length<8){stream.Dispose();throw new IOException("Fichier audio vide.");}
             if(!edit.AddSound(pcm,Math.Min(_position,Math.Max(0,edit.Duration-.1)))){stream.Dispose();return;}
@@ -214,7 +230,7 @@ public sealed partial class AudioStudioView
         finally
         {
             if(!committed){try{File.Delete(pcm);}catch(Exception ex){Debug.WriteLine(ex);}}
-            _loadCancellation=null;_loading=false;_library.IsEnabled=!_closed;UpdateButtons();
+            _loadCancellation=null;_loading=false;SuspendPreviewIfIdle();_library.IsEnabled=!_closed;UpdateButtons();
             if(_active&&!_closed&&_refreshPending)RefreshLibrary();
         }
     }

@@ -16,7 +16,8 @@ internal sealed class MontageEdit
     internal const int MaxParts = 32;
     internal const int MaxSounds = 8;
     private readonly double _duration;
-    private readonly Stack<(VideoPart[] Parts, SoundLayer[] Sounds)> _undo = new();
+    internal const int MaxUndo = 128;
+    private readonly LinkedList<(VideoPart[] Parts, SoundLayer[] Sounds)> _undo = new();
     private List<VideoPart> _parts;
     private List<SoundLayer> _sounds = new();
     internal IReadOnlyList<VideoPart> Parts => _parts;
@@ -31,7 +32,21 @@ internal sealed class MontageEdit
         _parts = [new(0, duration)];
     }
 
-    private void Remember() => _undo.Push((_parts.ToArray(), _sounds.ToArray()));
+    private void Remember()
+    {
+        _undo.AddLast((_parts.ToArray(), _sounds.ToArray()));
+        if (_undo.Count > MaxUndo) _undo.RemoveFirst();
+    }
+
+    // Audio files still reachable through Undo must not be deleted.
+    internal HashSet<string> ReferencedSoundFiles()
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sound in _sounds) files.Add(sound.File);
+        foreach (var state in _undo)
+            foreach (var sound in state.Sounds) files.Add(sound.File);
+        return files;
+    }
 
     internal (int Index, double Offset) Locate(double position)
     {
@@ -125,7 +140,9 @@ internal sealed class MontageEdit
 
     internal void Undo()
     {
-        if (!_undo.TryPop(out var previous)) return;
+        if (_undo.Last is not { } last) return;
+        var previous = last.Value;
+        _undo.RemoveLast();
         _parts = previous.Parts.ToList();
         _sounds = previous.Sounds.ToList();
     }
@@ -158,7 +175,7 @@ internal static class MontageRender
             !double.IsFinite(s.Gain) || s.Gain < 0 || s.Gain > 2))
             throw new ArgumentException("Piste audio invalide.");
 
-        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video };
+        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "2", "-i", video };
         var f = new List<string>();
         var mixInputs = new List<string>();
         for (int i = 0; i < tracks.Count; i++)
@@ -211,7 +228,7 @@ internal static class MontageRender
         f.Add(string.Concat(layers) + $"amix=inputs={layers.Count}:normalize=0:duration=longest,alimiter=limit=0.95:level=0:latency=1,apad,atrim=duration={N(total)}[mix]");
         args.AddRange(["-filter_complex_threads", "2", "-filter_complex", string.Join(";", f),
             "-map", videoLabel, "-map", "[mix]", "-c:v", "libx264",
-            "-preset", preview ? "ultrafast" : "veryfast", "-crf", preview ? "28" : "20",
+            "-preset", preview ? "ultrafast" : "veryfast", "-threads:v", "2", "-crf", preview ? "28" : "20",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
             "-t", N(total), "-movflags", "+faststart", "-f", "mp4", output]);
         return args;

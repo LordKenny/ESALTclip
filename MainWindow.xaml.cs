@@ -72,12 +72,40 @@ public partial class MainWindow : Window
         if (_shutdownInProgress || _closeRequested) return;
         if (!IsVisible || WindowState == WindowState.Minimized)
         {
-            _audioStudioView?.DeactivatePage();
+            DeactivateStudio();
             return;
         }
         if (ClipsPage.Visibility == Visibility.Visible)
-            _audioStudioView?.ActivatePage();
+        {
+            EnsureStudio();
+            _audioStudioView!.ActivatePage();
+        }
         UpdateReplayControls();
+    }
+
+    private void EnsureStudio()
+    {
+        if (_audioStudioView is null)
+        {
+            _audioStudioView = new AudioStudioView();
+            _audioStudioView.OpenMontageRequested += () => MontageNav_Click(this, new RoutedEventArgs());
+            _audioStudioView.OpenLibraryRequested += () => ClipsNav_Click(this, new RoutedEventArgs());
+            ClipsPage.Children.Add(_audioStudioView);
+        }
+        _audioStudioView.SetMontageMode(ReferenceEquals(_currentPageNav, MontageNav));
+    }
+
+    private async void DeactivateStudio()
+    {
+        var studio = _audioStudioView;
+        if (studio is null) return;
+        studio.DeactivatePage();
+        // Empty editor has no project or running work to preserve.
+        if (!studio.CanReleaseInactiveStudio) return;
+        _audioStudioView = null;
+        ClipsPage.Children.Remove(studio);
+        try { await studio.CloseForShutdownAsync(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }
 
     private readonly DispatcherTimer _replayMonitor = new()
@@ -202,7 +230,7 @@ public partial class MainWindow : Window
         if (!pageChanged) return;
         _currentPageNav = selectedButton;
         if (selectedPage != ClipsPage)
-            _audioStudioView?.DeactivatePage();
+            DeactivateStudio();
 
         HomePage.Visibility = selectedPage == HomePage ? Visibility.Visible : Visibility.Collapsed;
         ClipsPage.Visibility = selectedPage == ClipsPage ? Visibility.Visible : Visibility.Collapsed;
@@ -212,15 +240,8 @@ public partial class MainWindow : Window
 
         if (selectedPage == ClipsPage)
         {
-            if (_audioStudioView is null)
-            {
-                _audioStudioView = new AudioStudioView();
-                _audioStudioView.OpenMontageRequested += () => MontageNav_Click(this, new RoutedEventArgs());
-                _audioStudioView.OpenLibraryRequested += () => ClipsNav_Click(this, new RoutedEventArgs());
-                ClipsPage.Children.Add(_audioStudioView);
-            }
-            _audioStudioView.SetMontageMode(ReferenceEquals(selectedButton, MontageNav));
-            _audioStudioView.ActivatePage();
+            EnsureStudio();
+            _audioStudioView!.ActivatePage();
         }
 
         bool studio = ReferenceEquals(selectedButton, MontageNav);

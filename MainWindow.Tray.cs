@@ -56,7 +56,7 @@ public partial class MainWindow
         try
         {
             _tray!.Visible = true;
-            _audioStudioView?.DeactivatePage();
+            DeactivateStudio();
             Hide();
             RefreshUpdateNotice();
         }
