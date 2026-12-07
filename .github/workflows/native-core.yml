@@ -13,7 +13,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: cmake -S Native/EsaltCore -B native-build -A x64
+      - uses: actions/checkout@v6
+        with:
+          repository: FFmpeg/nv-codec-headers
+          ref: e844e5b26f46bb77479f063029595293aa8f812d
+          path: native-headers
+          persist-credentials: false
+      - run: cmake -S Native/EsaltCore -B native-build -A x64 -DNV_CODEC_HEADERS="$PWD/native-headers"
       - run: cmake --build native-build --config Release
       - run: ctest --test-dir native-build -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
@@ -22,4 +28,6 @@ jobs:
           path: |
             native-build/Release/EsaltCore.dll
             native-build/Release/EsaltCoreSmoke.exe
+            native-build/Release/EsaltCoreEncodeSmoke.exe
+            native-headers/include/ffnvcodec/nvEncodeAPI.h
           if-no-files-found: error

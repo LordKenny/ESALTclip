@@ -1,4 +1,5 @@
 #include "core.h"
+#include "nvenc.h"
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
@@ -13,13 +14,14 @@ struct Session {
     ComPtr<IDXGIOutputDuplication> duplication;
     ComPtr<ID3D11Texture2D> texture;
     EsaltStats stats{};
+    std::unique_ptr<Nvenc> encoder;
 };
 struct FrameGuard {
     IDXGIOutputDuplication* duplication;
     ~FrameGuard() { if (duplication) duplication->ReleaseFrame(); }
 };
 }
-uint32_t esalt_abi_version() { return 1; }
+uint32_t esalt_abi_version() { return 2; }
 int32_t esalt_create(uint32_t adapter, uint32_t output, void** handle) {
     if (!handle) return E_POINTER;
     *handle = nullptr;
@@ -61,6 +63,7 @@ int32_t esalt_poll(void* handle, uint32_t timeout_ms, EsaltStats* stats) {
         D3D11_TEXTURE2D_DESC desc{};
         source->GetDesc(&desc);
         if (!s.texture || s.stats.width != desc.Width || s.stats.height != desc.Height) {
+            if (s.encoder) { ++s.stats.errors; *stats=s.stats; return DXGI_ERROR_ACCESS_LOST; }
             desc.Usage = D3D11_USAGE_DEFAULT;
             desc.BindFlags = 0;
             desc.CPUAccessFlags = 0;
@@ -79,3 +82,24 @@ int32_t esalt_poll(void* handle, uint32_t timeout_ms, EsaltStats* stats) {
     return S_OK;
 }
 void esalt_destroy(void* handle) { delete static_cast<Session*>(handle); }
+
+int32_t esalt_nvenc_start(void* handle, uint32_t fps, uint32_t qp) {
+    if (!handle || fps < 1 || fps > 144 || qp > 51) return E_INVALIDARG;
+    auto& s=*static_cast<Session*>(handle);
+    if (!s.texture || s.encoder) return E_UNEXPECTED;
+    auto encoder=std::unique_ptr<Nvenc>(new(std::nothrow) Nvenc);
+    if (!encoder) return E_OUTOFMEMORY;
+    auto hr=encoder->start(s.device.Get(),s.texture.Get(),s.stats.width,s.stats.height,fps,qp);
+    if(hr<0) return hr;
+    s.encoder=std::move(encoder);
+    return S_OK;
+}
+int32_t esalt_nvenc_frame(void* handle, uint64_t frame, EsaltPacketCallback callback, void* user) {
+    if (!handle || !callback) return E_INVALIDARG;
+    auto& s=*static_cast<Session*>(handle);
+    if (!s.encoder) return E_UNEXPECTED;
+    return s.encoder->encode(frame,callback,user);
+}
+void esalt_nvenc_stop(void* handle) {
+    if(handle) static_cast<Session*>(handle)->encoder.reset();
+}

@@ -14,4 +14,10 @@ ESALT_API uint32_t esalt_abi_version();
 ESALT_API int32_t esalt_create(uint32_t adapter, uint32_t output, void** handle);
 ESALT_API int32_t esalt_poll(void* handle, uint32_t timeout_ms, EsaltStats* stats);
 ESALT_API void esalt_destroy(void* handle);
+// Callback is synchronous; compressed bytes remain valid only until it returns.
+// Return zero on success, nonzero to abort. Never reenter the session.
+typedef int32_t (*EsaltPacketCallback)(const uint8_t*, uint32_t, uint64_t, uint32_t, void*);
+ESALT_API int32_t esalt_nvenc_start(void* handle, uint32_t fps, uint32_t qp);
+ESALT_API int32_t esalt_nvenc_frame(void* handle, uint64_t frame, EsaltPacketCallback callback, void* user);
+ESALT_API void esalt_nvenc_stop(void* handle);
 }
