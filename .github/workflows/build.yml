@@ -90,14 +90,70 @@ jobs:
           gh release create "$env:GITHUB_REF_NAME" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --verify-tag --draft --generate-notes --title "ESALT Clip $env:GITHUB_REF_NAME"
           if ($LASTEXITCODE -ne 0) { throw 'Draft release failed' }
 
-  publish-performance-064:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.4'
-    needs: build
+  release-regression:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: dotnet run --project Tests/MontageSmoke/MontageSmoke.csproj -c Release
+      - run: dotnet run --project Tests/GameDetectionSmoke/GameDetectionSmoke.csproj -c Release
+      - run: dotnet run --project Tests/AudioBufferSmoke/AudioBufferSmoke.csproj -c Release
+      - run: dotnet run --project Tests/Cs2GsiSmoke/Cs2GsiSmoke.csproj -c Release
+      - run: dotnet run --project Tests/CompressorSmoke/CompressorSmoke.csproj -c Release
+      - run: dotnet run --project Tests/AmdReplaySmoke/AmdReplaySmoke.csproj -c Release
+
+  release-updater:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.5'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build isolated 0.3.8 and 0.3.9 packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'esalt-update-test'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          foreach ($version in @('0.3.8', '0.3.9')) {
+            $folder = Join-Path $root $version
+            dotnet publish ClipForge.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $folder
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed: $version" }
+            $version | Set-Content (Join-Path $folder 'ESALTClip.portable') -Encoding ascii
+            Compress-Archive -Path "$folder/*" -DestinationPath (Join-Path $root "$version.zip")
+          }
+      - name: Exercise production package preparation with isolated transport
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'esalt-update-test'
+          dotnet run --project Tests/UpdaterSmoke/UpdaterSmoke.csproj -c Release -- (Join-Path $root '0.3.8') (Join-Path $root '0.3.9.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Updater smoke tests failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-updater-test-builds-not-for-distribution
+          path: ${{ runner.temp }}/esalt-update-test/*.zip
+          if-no-files-found: error
+
+  publish-memory-065:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.5'
+    needs: [build, release-regression, release-updater]
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: ESALTClip-win-x64
@@ -106,12 +162,12 @@ jobs:
         with:
           name: ESALTClip-Setup-win-x64
           path: package
-      - name: Publish tested 0.6.4 packages
+      - name: Publish tested 0.6.5 packages
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
-          gh release create v0.6.4 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:GITHUB_SHA" --title "ESALT Clip 0.6.4 — Performance" --notes "Optimisations du replay, du mixage audio et des allocations mémoire. Réduction des écritures de diagnostic et des actualisations visuelles en arrière-plan. Priorité CPU réduite des exports et outils hors capture. Mesures CPU/RAM incluant FFmpeg. Fonctionnalités et installateur 0.6.3 conservés. Gains FPS en jeu et capture réelle à mesurer ; FFmpeg/ffprobe requis, installateur non signé."
+          gh release create v0.6.5 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:GITHUB_SHA" --title "ESALT Clip 0.6.5 - Memory Optimization" --notes-file RELEASE-0.6.5.md
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
