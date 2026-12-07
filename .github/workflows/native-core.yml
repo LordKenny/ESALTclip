@@ -1,0 +1,25 @@
+name: Build ESALT Core
+on:
+  push:
+    branches: ['dev/**']
+    paths: ['Native/EsaltCore/**', '.github/workflows/native-core.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cmake -S Native/EsaltCore -B native-build -A x64
+      - run: cmake --build native-build --config Release
+      - run: ctest --test-dir native-build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ESALT-Core-win-x64
+          path: |
+            native-build/Release/EsaltCore.dll
+            native-build/Release/EsaltCoreSmoke.exe
+          if-no-files-found: error
