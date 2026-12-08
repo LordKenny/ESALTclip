@@ -9,7 +9,7 @@ class AudioRing {
 public:
     explicit AudioRing(int64_t capacity):pcm_(size_t(capacity)*2),capacity_(capacity){}
     int64_t end() const {return end_;}
-    void push(int64_t start,const int16_t* input,uint32_t count) {
+    void push(int64_t start,const int16_t* input,uint32_t count,uint32_t volume=100) {
         // Negative positions are before video epoch. Preserve only monotonic tail.
         int64_t skip=std::max<int64_t>(0,end_-start);
         if(skip>=count)return;
@@ -25,7 +25,8 @@ public:
         }
         for(uint32_t i=0;i<count;++i) {
             auto at=size_t((start+i)%capacity_)*2;
-            pcm_[at]=input?input[i*2]:0;pcm_[at+1]=input?input[i*2+1]:0;
+            pcm_[at]=input?int16_t(int32_t(input[i*2])*int32_t(volume)/100):0;
+            pcm_[at+1]=input?int16_t(int32_t(input[i*2+1])*int32_t(volume)/100):0;
         }
         end_=start+count;
     }

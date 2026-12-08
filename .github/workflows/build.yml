@@ -22,6 +22,21 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/checkout@v6
+        with:
+          repository: FFmpeg/nv-codec-headers
+          ref: e844e5b26f46bb77479f063029595293aa8f812d
+          path: native-headers
+          persist-credentials: false
+      - name: Build native replay worker
+        shell: pwsh
+        run: |
+          cmake -S Native/EsaltCore -B "$env:RUNNER_TEMP/esalt-native" -A x64 -DNV_CODEC_HEADERS="$PWD/native-headers"
+          if ($LASTEXITCODE -ne 0) { throw 'Native configure failed' }
+          cmake --build "$env:RUNNER_TEMP/esalt-native" --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
+          ctest --test-dir "$env:RUNNER_TEMP/esalt-native" -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
       - name: Validate version and publish
         shell: pwsh
         run: |
@@ -33,6 +48,8 @@ jobs:
           dotnet publish ClipForge.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/esalt-publish"
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           if (!(Test-Path "$env:RUNNER_TEMP/esalt-publish/ESALTClip.exe")) { throw 'Executable missing' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/NativeCore" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/esalt-native/Release/EsaltCore.dll","$env:RUNNER_TEMP/esalt-native/Release/EsaltCoreWorker.exe" "$env:RUNNER_TEMP/esalt-publish/NativeCore"
           $version | Set-Content "$env:RUNNER_TEMP/esalt-publish/ESALTClip.portable" -Encoding ascii
           @'
           ESALT Clip - Windows x64 portable

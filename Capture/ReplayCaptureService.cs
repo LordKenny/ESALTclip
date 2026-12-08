@@ -17,6 +17,8 @@ namespace ClipForge.Capture;
 public sealed class ReplayCaptureService
 {
     private Process? _process;
+    private NativeReplayService? _native;
+    internal string NativeFallbackReason { get; private set; } = "";
     internal EncoderProfile? ActiveEncoder { get; private set; }
     private CancellationTokenSource? _cts;
     private NamedPipeServerStream? _pipe;
@@ -47,9 +49,9 @@ public sealed class ReplayCaptureService
     private string _lastError = "";
     private readonly object _logLock = new();
     private volatile bool _hasBufferedClip;
-    public bool HasBufferedClip => _hasBufferedClip && IsRunning;
-    public bool HasWorkerFailure => IsRunning && (_audioTask is { IsCompleted: true } || _cleanupTask is { IsCompleted: true });
-    public string LastError { get { lock (_logLock) return _lastError; } }
+    public bool HasBufferedClip => _native is not null ? _native.IsRunning : _hasBufferedClip && IsRunning;
+    public bool HasWorkerFailure => _native is not null ? _native.HasFailed : IsRunning && (_audioTask is { IsCompleted: true } || _cleanupTask is { IsCompleted: true });
+    public string LastError { get { if (_native is not null) return _native.LastError; lock (_logLock) return _lastError; } }
 
     private void AppendError(string message)
     {
@@ -66,7 +68,7 @@ public sealed class ReplayCaptureService
     private readonly List<AudioInput> _inputs = new();
 
     public bool IsRunning =>
-        _process is { HasExited: false };
+        _native is not null ? _native.IsRunning : _process is { HasExited: false };
 
     private sealed class AudioInput
     {
@@ -216,7 +218,7 @@ public sealed class ReplayCaptureService
 
     public async Task StartAsync(CaptureSettings settings)
     {
-        if (_process is not null)
+        if (_process is not null || _native is not null)
             throw new InvalidOperationException(
                 "Replay déjà démarré.");
 
@@ -225,6 +227,30 @@ public sealed class ReplayCaptureService
         var target = CaptureTargets.Resolve(settings);
         ActiveCaptureWindow = target.Key.StartsWith("window:",StringComparison.Ordinal) ? target.Handle : IntPtr.Zero;
         CaptureDiagnostics.Write($"Source={target.Label}; HWND/HMONITOR={target.Handle.ToInt64()}; FPS={fps}; EncoderPreference={settings.Encoder}; MultiTrack={settings.SeparateApplicationAudio}");
+        NativeFallbackReason = "";
+        if (settings.ExperimentalNativeReplay)
+        {
+            string? reason = NativeReplayService.Incompatible(settings,target);
+            if (reason is null)
+            {
+                var native = new NativeReplayService();
+                try
+                {
+                    await native.StartAsync(settings);
+                    _native = native;
+                    ActiveEncoder = new EncoderProfile("h264_nvenc","ESALT Core (NVENC natif)",true,null);
+                    CaptureDiagnostics.Write("Native replay started");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    await native.StopAsync();
+                    reason = ex.Message;
+                }
+            }
+            NativeFallbackReason = reason ?? "Moteur natif indisponible";
+            CaptureDiagnostics.Write("Native replay fallback: " + NativeFallbackReason);
+        }
         ActiveEncoder = await VideoEncoder.SelectAsync(settings.Encoder, fps, "native", settings.Quality, replay: true, target: target);
 
         fps=ActiveEncoder.EffectiveFps(fps);
@@ -667,7 +693,7 @@ public sealed class ReplayCaptureService
             File.Copy(source, destination);
     }
 
-    public Task<string> SaveClipAsync(string? gameName = null) => Task.Run(() => ExportClipAsync(gameName));
+    public Task<string> SaveClipAsync(string? gameName = null) => _native is { } native ? native.SaveAsync(gameName) : Task.Run(() => ExportClipAsync(gameName));
 
     private async Task<string> ExportClipAsync(string? gameName)
     {
@@ -822,6 +848,10 @@ public sealed class ReplayCaptureService
     {
         _hasBufferedClip = false;
         ActiveEncoder = null;
+        if (_native is { } native)
+        {
+            try { await native.StopAsync(); } finally { _native = null; }
+        }
         if (_process is not null)
         {
             var process = _process;

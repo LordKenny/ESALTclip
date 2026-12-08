@@ -554,6 +554,7 @@ public partial class MainWindow : Window
 
         HotkeyTextBox.Text = _settings.Hotkey;
         AutoStartReplayCheckBox.IsChecked = _settings.AutoStartReplay;
+        NativeReplayCheckBox.IsChecked = _settings.ExperimentalNativeReplay;
 
         // Capture resolves its own source. Populate expensive configuration lists
         // only if the settings page is opened; a replay does not need these controls.
@@ -662,6 +663,7 @@ public partial class MainWindow : Window
 
         _settings.Hotkey = hotkey;
         _settings.AutoStartReplay = AutoStartReplayCheckBox.IsChecked == true;
+        _settings.ExperimentalNativeReplay = NativeReplayCheckBox.IsChecked == true;
 
         _settings.MicrophoneEnabled =
             MicrophoneEnabledCheckBox.IsChecked == true;
@@ -922,6 +924,7 @@ public partial class MainWindow : Window
             string warning = missing.Count == 0 ? "" : " · " + string.Join(", ", missing);
             var encoder = _replay.ActiveEncoder!;
             if (encoder.IsSoftware) warning += " · Encodage CPU : impact FPS possible";
+            if (!string.IsNullOrEmpty(_replay.NativeFallbackReason)) warning += " · Secours FFmpeg : " + _replay.NativeFallbackReason;
             SetReplayStatus($"Replay actif : {_activeReplaySeconds}s | {_activeHotkey} | {encoder.Description}{warning}", missing.Count == 0 && !encoder.IsSoftware ? Brushes.LightGreen : Brushes.Gold);
         }
         catch (Exception ex)

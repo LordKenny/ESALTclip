@@ -19,6 +19,7 @@ public sealed class CaptureSettings
     public int AudioBitrate { get; set; } = 320;
     public int ReplaySeconds { get; set; } = 60;
     public bool AutoStartReplay { get; set; } = true;
+    public bool ExperimentalNativeReplay { get; set; }
     public string Hotkey { get; set; } = "F8";
 
     public bool OverlayEnabled { get; set; } = true;

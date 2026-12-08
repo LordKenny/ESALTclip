@@ -1,0 +1,142 @@
+#include "core.h"
+#include "audio_capture.h"
+#include "mp4_writer.h"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cwchar>
+#include <future>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+namespace {
+constexpr uint32_t fps=60,capacity=128u*1024u*1024u;
+using RingPtr=std::unique_ptr<void,decltype(&esalt_replay_destroy)>;
+struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;};
+struct State {
+    std::atomic<bool> stop{},failed{};
+    std::mutex videoMutex;
+    RingPtr ring{nullptr,esalt_replay_destroy};
+    std::unique_ptr<AudioWorker> system,mic;
+    uint32_t width{},height{};
+    uint64_t audioOffset{};
+};
+struct Com {HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);~Com(){if(SUCCEEDED(hr))CoUninitialize();}};
+void error(const char* stage,HRESULT hr){std::fprintf(stderr,"%s: 0x%08x\n",stage,unsigned(hr));std::fflush(stderr);}
+struct Startup {
+    std::promise<HRESULT> promise;
+    bool sent{};
+    void send(HRESULT hr){if(!sent){sent=true;promise.set_value(hr);}}
+};
+static int32_t push(const uint8_t* p,uint32_t n,uint64_t f,uint32_t idr,void* user){
+    auto& s=*static_cast<State*>(user);
+    std::lock_guard<std::mutex> lock(s.videoMutex);
+    return esalt_replay_push(s.ring.get(),p,n,f,idr)<0?-1:0;
+}
+HRESULT capture(State& s,const Config& cfg,Startup& startup){
+    Com com;if(FAILED(com.hr))return com.hr;
+    void* raw{};auto hr=esalt_create(0,0,&raw);if(FAILED(hr))return hr;
+    std::unique_ptr<void,decltype(&esalt_destroy)> session(raw,esalt_destroy);
+    EsaltStats st{};
+    for(int i=0;i<30&&!st.updated;++i){hr=esalt_poll(raw,100,&st);if(FAILED(hr))return hr;}
+    if(!st.updated)return E_FAIL;
+    s.width=st.width;s.height=st.height;
+    if(FAILED(hr=esalt_nvenc_start(raw,fps,cfg.qp)))return hr;
+    void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,capacity,&r)))return hr;
+    s.ring.reset(r);
+    const auto audioEpoch=esalt_qpc100ns();
+    if(cfg.system!=L"-"){s.system=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
+        if(FAILED(hr=s.system->start(true,audioEpoch,cfg.system,cfg.systemVolume)))return hr;}
+    if(cfg.mic!=L"-"){s.mic=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
+        if(FAILED(hr=s.mic->start(false,audioEpoch,cfg.mic,cfg.micVolume)))return hr;}
+    s.audioOffset=(esalt_qpc100ns()-audioEpoch)*48000/10000000;
+    auto start=std::chrono::steady_clock::now();
+    for(uint64_t i=0;!s.stop;++i){
+        auto deadline=start+std::chrono::microseconds(i*1000000/fps);
+        std::this_thread::sleep_until(deadline);
+        if(s.stop)break;
+        if(std::chrono::steady_clock::now()-deadline>std::chrono::seconds(2))return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        if(s.system&&FAILED(hr=s.system->status()))return hr;
+        if(s.mic&&FAILED(hr=s.mic->status()))return hr;
+        if(FAILED(hr=esalt_poll(raw,0,&st)))return hr;
+        if(FAILED(hr=esalt_nvenc_frame(raw,i,push,&s)))return hr;
+        if(!startup.sent&&i>=fps*2-1){
+            EsaltReplayStats stats{};
+            {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&stats);}
+            if(stats.frames>=fps)startup.send(S_OK);
+        }
+    }
+    return S_OK;
+}
+struct CopyContext {void* ring;std::vector<uint8_t> scratch;};
+int32_t clonePacket(const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint64_t frame,uint32_t idr,void* user){
+    auto& c=*static_cast<CopyContext*>(user);
+    try {
+        if(m){c.scratch.assign(a,a+n);c.scratch.insert(c.scratch.end(),b,b+m);a=c.scratch.data();}
+        return esalt_replay_push(c.ring,a,n+m,frame,idr)==S_OK?0:-1;
+    } catch(...) {return -1;}
+}
+HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
+    RingPtr copy(nullptr,esalt_replay_destroy);
+    std::unique_ptr<AudioRing> system,mic;
+    {
+        std::lock_guard<std::mutex> lock(s.videoMutex);
+        EsaltReplayStats stats{};auto hr=esalt_replay_stats(s.ring.get(),&stats);
+        if(FAILED(hr)||!stats.frames)return E_FAIL;
+        void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,stats.bytes,&r)))return hr;
+        copy.reset(r);CopyContext c{r,{}};
+        if(esalt_replay_packets(s.ring.get(),clonePacket,&c)!=S_OK)return E_FAIL;
+        if(s.system)system=std::make_unique<AudioRing>(s.system->capture.snapshot());
+        if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
+    }
+    return esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,system.get(),mic.get(),s.audioOffset);
+}
+std::wstring widen(const std::string& str){
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,str.data(),int(str.size()),nullptr,0);
+    if(!n)return {};
+    std::wstring result(n,L'\0');if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,str.data(),int(str.size()),result.data(),n))return {};
+    return result;
+}
+bool number(const wchar_t* text,uint32_t& result,uint32_t lo,uint32_t hi){
+    wchar_t* end{};auto value=std::wcstoul(text,&end,10);
+    if(end==text||*end||value<lo||value>hi)return false;result=uint32_t(value);return true;
+}
+}
+int wmain(int argc,wchar_t** argv){
+    Config cfg{};
+    if(argc!=7||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
+       !number(argv[5],cfg.systemVolume,0,100)||!number(argv[6],cfg.micVolume,0,100))return 1;
+    cfg.system=argv[3];cfg.mic=argv[4];
+    Com com;if(FAILED(com.hr))return 2;
+    State state;Startup startup;auto ready=startup.promise.get_future();
+    std::thread thread([&]{
+        HRESULT hr=E_FAIL;
+        try{hr=capture(state,cfg,startup);}catch(...){hr=E_FAIL;}
+        if(FAILED(hr)){state.failed=true;error("FATAL capture",hr);}
+        startup.send(FAILED(hr)?hr:E_ABORT);
+    });
+    int exit=0;
+    auto hr=ready.get();
+    if(FAILED(hr)){exit=3;}
+    else {
+        std::cout<<"READY"<<std::endl;
+        std::string command;
+        while(std::getline(std::cin,command)){
+            if(command=="STOP")break;
+            if(command.rfind("SAVE ",0)==0&&!state.failed){
+                auto path=widen(command.substr(5));
+                HRESULT result=E_FAIL;
+                try{if(!path.empty())result=save(state,cfg,path);}catch(...){result=E_OUTOFMEMORY;}
+                if(SUCCEEDED(result))std::cout<<"SAVED"<<std::endl;
+                else {error("export",result);std::cout<<"ERROR "<<std::hex<<unsigned(result)<<std::endl;}
+            }else std::cout<<"ERROR invalid command or capture stopped"<<std::endl;
+        }
+    }
+    state.stop=true;thread.join();
+    if(state.system)state.system->stop();
+    if(state.mic)state.mic->stop();
+    return state.failed?4:exit;
+}
