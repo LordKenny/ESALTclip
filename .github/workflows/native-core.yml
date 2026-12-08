@@ -30,5 +30,6 @@ jobs:
             native-build/Release/EsaltCoreSmoke.exe
             native-build/Release/EsaltCoreEncodeSmoke.exe
             native-build/Release/EsaltCoreReplaySmoke.exe
+            native-build/Release/EsaltCoreAvSmoke.exe
             native-headers/include/ffnvcodec/nvEncodeAPI.h
           if-no-files-found: error

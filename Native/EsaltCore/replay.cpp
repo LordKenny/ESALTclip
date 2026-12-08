@@ -29,3 +29,12 @@ int32_t esalt_replay_write(void* handle,EsaltReplayWriteCallback callback,void* 
     if(!ring->stats().frames) return S_FALSE;
     return ring->write([&](const uint8_t* data,uint32_t n){ return callback(data,n,user)==0; }) ? S_OK : E_ABORT;
 }
+
+int32_t esalt_replay_packets(void* handle,EsaltReplayPacketCallback callback,void* user) {
+    if(!handle || !callback) return E_INVALIDARG;
+    auto* ring=static_cast<ReplayRing*>(handle);
+    if(!ring->stats().frames) return S_FALSE;
+    return ring->packets([&](const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint64_t frame,bool idr){
+        return callback(a,n,b,m,frame,idr?1u:0u,user)==0;
+    }) ? S_OK : E_ABORT;
+}

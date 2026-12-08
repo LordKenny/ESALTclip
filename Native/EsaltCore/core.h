@@ -33,4 +33,7 @@ ESALT_API void esalt_replay_destroy(void* handle);
 ESALT_API int32_t esalt_replay_push(void* handle,const uint8_t* data,uint32_t size,uint64_t frame,uint32_t idr);
 ESALT_API int32_t esalt_replay_stats(void* handle,EsaltReplayStats* stats);
 ESALT_API int32_t esalt_replay_write(void* handle,EsaltReplayWriteCallback callback,void* user);
+// Individual encoded access units, with up to two spans when the byte ring wraps.
+typedef int32_t (*EsaltReplayPacketCallback)(const uint8_t*,uint32_t,const uint8_t*,uint32_t,uint64_t,uint32_t,void*);
+ESALT_API int32_t esalt_replay_packets(void* handle,EsaltReplayPacketCallback callback,void* user);
 }

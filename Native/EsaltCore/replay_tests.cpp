@@ -29,6 +29,13 @@ int main() {
     CHECK(w.push(a,3,0,true)); CHECK(w.push(b,3,1,true)); CHECK(w.push(c,3,2,true));
     CHECK(w.push(a,3,3,true)); CHECK(w.stats().bytes==9);
     CHECK(read(w)==(std::vector<uint8_t>{4,5,6,7,8,9,1,2,3}));
+    std::vector<uint8_t> rebuilt;
+    uint64_t index=1;
+    CHECK(w.packets([&](const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint64_t frame,bool idr){
+        if(frame!=index++ || !idr || n+m!=3) return false;
+        rebuilt.insert(rebuilt.end(),a,a+n); rebuilt.insert(rebuilt.end(),b,b+m); return true;
+    }));
+    CHECK(rebuilt==read(w) && index==4);
     // ABI integration without any graphics device.
     void* handle=nullptr;
     CHECK(esalt_replay_create(60,2,12,&handle)==0 && handle);

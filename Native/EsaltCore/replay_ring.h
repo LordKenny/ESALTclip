@@ -5,8 +5,9 @@
 #include <deque>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 class ReplayRing {
-    struct Gop { uint64_t first, frames; uint32_t offset, bytes; };
+    struct Gop { uint64_t first, frames; uint32_t offset, bytes; std::vector<uint32_t> sizes; };
     std::unique_ptr<uint8_t[]> storage_;
     std::deque<Gop> gops_;
     uint32_t capacity_, used_{}, tail_{};
@@ -35,6 +36,7 @@ public:
         // Only discard complete GOPs; never keep an undecodable suffix.
         while(n>capacity_-used_ && gops_.size()>1) evict();
         if(n>capacity_-used_) { clear(); ++discarded_; return false; }
+        gops_.back().sizes.push_back(n);
         uint32_t first=std::min(n,capacity_-tail_);
         std::memcpy(storage_.get()+tail_,data,first);
         if(n>first) std::memcpy(storage_.get(),data+first,n-first);
@@ -49,6 +51,20 @@ public:
         if(gops_.empty()) return {0,0,0,discarded_,0,capacity_,0};
         return {gops_.front().first,last_,last_-gops_.front().first+1,discarded_,
             used_,capacity_,static_cast<uint32_t>(gops_.size())};
+    }
+    template<class Sink> bool packets(Sink sink) const {
+        if(gops_.empty()) return false;
+        for(const auto& g:gops_) {
+            uint32_t offset=g.offset;
+            uint64_t frame=g.first;
+            for(uint32_t n:g.sizes) {
+                uint32_t first=std::min(n,capacity_-offset);
+                if(!sink(storage_.get()+offset,first,storage_.get(),n-first,frame,frame==g.first)) return false;
+                offset=static_cast<uint32_t>((uint64_t(offset)+n)%capacity_);
+                ++frame;
+            }
+        }
+        return true;
     }
     // Caller serializes access; callback must not reenter this ring.
     template<class Sink> bool write(Sink sink) const {

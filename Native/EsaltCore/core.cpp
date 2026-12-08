@@ -21,7 +21,7 @@ struct FrameGuard {
     ~FrameGuard() { if (duplication) duplication->ReleaseFrame(); }
 };
 }
-uint32_t esalt_abi_version() { return 3; }
+uint32_t esalt_abi_version() { return 4; }
 int32_t esalt_create(uint32_t adapter, uint32_t output, void** handle) {
     if (!handle) return E_POINTER;
     *handle = nullptr;
