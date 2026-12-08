@@ -1,5 +1,9 @@
 #include "audio_capture.h"
 #include <cmath>
+#include <chrono>
+#include <cstdio>
+#include <audioclientactivationparams.h>
+#include <wrl/implements.h>
 using Microsoft::WRL::ComPtr;
 uint64_t esalt_qpc100ns() {
     LARGE_INTEGER q{},freq{};QueryPerformanceCounter(&q);QueryPerformanceFrequency(&freq);
@@ -7,19 +11,24 @@ uint64_t esalt_qpc100ns() {
         uint64_t((q.QuadPart%freq.QuadPart)*10000000.0/freq.QuadPart);
 }
 HRESULT AudioCapture::open(bool loopback,const std::wstring& endpoint,uint32_t volume) {
-    volume_=std::min(volume,100u);
     ComPtr<IMMDeviceEnumerator> enumerator;ComPtr<IMMDevice> device;
     auto hr=CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&enumerator));
     if(FAILED(hr))return hr;
     hr=endpoint.empty()?enumerator->GetDefaultAudioEndpoint(loopback?eRender:eCapture,eConsole,&device):enumerator->GetDevice(endpoint.c_str(),&device);
     if(FAILED(hr))return hr;
     if(FAILED(hr=device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(client_.GetAddressOf()))))return hr;
+    return initialize(loopback,volume);
+}
+HRESULT AudioCapture::initialize(bool loopback,uint32_t volume,bool process) {
+    volume_=std::min(volume,100u);
+    HRESULT hr;
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=2;fmt.nSamplesPerSec=48000;
     fmt.wBitsPerSample=16;fmt.nBlockAlign=4;fmt.nAvgBytesPerSec=192000;
     DWORD flags=AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY|AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
     readyEvent_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(!readyEvent_)return HRESULT_FROM_WIN32(GetLastError());
     if(loopback)flags|=AUDCLNT_STREAMFLAGS_LOOPBACK;
+    if(process)flags&=~AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     if(FAILED(hr=client_->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,0,0,&fmt,nullptr)))return hr;
     if(FAILED(hr=client_->SetEventHandle(readyEvent_)))return hr;
     if(FAILED(hr=client_->GetService(IID_PPV_ARGS(&capture_))))return hr;
@@ -79,4 +88,69 @@ HRESULT AudioWorker::start(bool loopback,uint64_t epoch,const std::wstring& endp
 HRESULT AudioWorker::stop() {
     if(thread_.joinable()){SetEvent(stopEvent_);thread_.join();}
     return status_.load();
+}
+
+namespace {
+class Activation final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+    IActivateAudioInterfaceCompletionHandler,Microsoft::WRL::FtmBase> {
+public:
+    HANDLE done=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    HRESULT result=E_FAIL;
+    ComPtr<IAudioClient> client;
+    AUDIOCLIENT_ACTIVATION_PARAMS params{};
+    PROPVARIANT blob{};
+    ~Activation(){if(done)CloseHandle(done);}
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation* op) override {
+        HRESULT activation{};ComPtr<IUnknown> obj;
+        result=op->GetActivateResult(&activation,&obj);
+        if(SUCCEEDED(result))result=activation;
+        if(SUCCEEDED(result))result=obj.As(&client);
+        SetEvent(done);return S_OK;
+    }
+};
+}
+HRESULT AudioCapture::openProcess(DWORD pid,uint32_t volume) {
+    auto cb=Microsoft::WRL::Make<Activation>();
+    if(!cb||!cb->done)return E_OUTOFMEMORY;
+    cb->params.ActivationType=AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+    cb->params.ProcessLoopbackParams.TargetProcessId=pid;
+    cb->params.ProcessLoopbackParams.ProcessLoopbackMode=PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+    cb->blob.vt=VT_BLOB;cb->blob.blob.cbSize=sizeof(cb->params);
+    cb->blob.blob.pBlobData=reinterpret_cast<BYTE*>(&cb->params);
+    ComPtr<IActivateAudioInterfaceAsyncOperation> op;
+    auto hr=ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,__uuidof(IAudioClient),&cb->blob,cb.Get(),&op);
+    if(FAILED(hr))return hr;
+    if(WaitForSingleObject(cb->done,3000)!=WAIT_OBJECT_0)return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    if(FAILED(cb->result))return cb->result;
+    client_=cb->client;
+    return initialize(true,volume,true);
+}
+HRESULT ProcessTrack::start(uint64_t epoch,uint32_t volume){
+    try{
+        thread_=std::thread([this,epoch,volume]{
+            auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+            if(FAILED(com)){std::fprintf(stderr,"Process audio COM failed: %08x\n",unsigned(com));return;}
+            DWORD active=0,previous=0;
+            auto retry=std::chrono::steady_clock::now();
+            while(!stop_){
+                DWORD pid=wanted_.load();
+                if(pid!=active){
+                    capture.stop();active=0;
+                    if(pid!=previous){retry=std::chrono::steady_clock::now();previous=pid;}
+                    if(pid && std::chrono::steady_clock::now()>=retry){
+                        auto hr=capture.openProcess(pid,volume);
+                        if(SUCCEEDED(hr))active=pid;
+                        else {std::fprintf(stderr,"Process audio PID=%lu: 0x%08x\n",static_cast<unsigned long>(pid),unsigned(hr));capture.stop();retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
+                    }
+                }
+                if(active){
+                    WaitForSingleObject(capture.event(),25);
+                    if(FAILED(capture.pump(epoch))){capture.stop();active=0;retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
+                }else std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            capture.stop();CoUninitialize();
+        });
+        return S_OK;
+    }catch(...){return E_FAIL;}
 }

@@ -27,9 +27,11 @@ public:
     uint64_t snapped() const {return timeline_.snapped;}
     uint64_t resyncs() const {return timeline_.resyncs;}
     HRESULT open(bool loopback,const std::wstring& endpoint=L"",uint32_t volume=100);
+    HRESULT openProcess(DWORD pid,uint32_t volume);
+    HRESULT initialize(bool loopback,uint32_t volume,bool process=false);
     AudioRing snapshot(){std::lock_guard<std::mutex> lock(ringMutex_);return ring;}
     HRESULT pump(uint64_t epoch);
-    void stop(){if(running_){client_->Stop();running_=false;}capture_.Reset();client_.Reset();}
+    void stop(){if(running_){client_->Stop();running_=false;}capture_.Reset();client_.Reset();if(readyEvent_){CloseHandle(readyEvent_);readyEvent_=nullptr;}timeline_=AudioTimeline{};}
 };
 uint64_t esalt_qpc100ns();
 
@@ -44,4 +46,17 @@ public:
     HRESULT start(bool loopback,uint64_t epoch,const std::wstring& endpoint=L"",uint32_t volume=100);
     HRESULT status() const {return status_.load();}
     HRESULT stop();
+};
+
+class ProcessTrack {
+    std::atomic<DWORD> wanted_{};
+    std::atomic<bool> stop_{};
+    std::thread thread_;
+public:
+    AudioCapture capture;
+    explicit ProcessTrack(int64_t capacity):capture(capacity){}
+    ~ProcessTrack(){stop();}
+    void target(DWORD pid){wanted_=pid;}
+    HRESULT start(uint64_t epoch,uint32_t volume);
+    void stop(){stop_=true;if(thread_.joinable())thread_.join();}
 };

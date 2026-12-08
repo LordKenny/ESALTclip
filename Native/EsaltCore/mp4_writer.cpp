@@ -37,15 +37,20 @@ struct Export {
     IMFSinkWriter* writer{};DWORD video{},audio{};
     uint64_t first{},audioPos{},audioOffset{};uint32_t fps{};
     const AudioRing* system{};const AudioRing* mic{};
+    const AudioRing* const* tracks{};uint32_t trackCount{};
     HRESULT hr{S_OK};
     HRESULT audioUntil(uint64_t end) {
-        if(!system&&!mic)return S_OK;
+        if(!system&&!mic&&!trackCount)return S_OK;
         std::array<int16_t,2048> pcm{};
         while(audioPos<end) {
             auto n=uint32_t(std::min<uint64_t>(1024,end-audioPos));
             for(uint32_t i=0;i<n;++i)for(int c=0;c<2;++c) {
                 auto pos=int64_t(audioOffset+first*48000/fps+audioPos+i);
-                pcm[i*2+c]=mixStereoSample(system?system->get(pos,c):mic->get(pos,c),mic&&system?mic->get(pos,c):0,system&&mic);
+                if(trackCount){
+                    int32_t sum=0;uint32_t count=0;
+                    for(uint32_t k=0;k<trackCount;++k)if(tracks[k]){sum+=tracks[k]->get(pos,c);++count;}
+                    pcm[i*2+c]=count?int16_t(sum/int32_t(count)):0;
+                }else pcm[i*2+c]=mixStereoSample(system?system->get(pos,c):mic->get(pos,c),mic&&system?mic->get(pos,c):0,system&&mic);
             }
             auto time=LONGLONG(audioPos*10000000/48000);
             auto duration=LONGLONG((audioPos+n)*10000000/48000)-time;
@@ -65,7 +70,7 @@ struct Export {
     }
 };
 HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height,uint32_t fps,
-    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset) {
+    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset,const AudioRing* const* tracks,uint32_t trackCount) {
     EsaltReplayStats stats{};TRY_HR(esalt_replay_stats(ring,&stats));if(!stats.frames)return E_INVALIDARG;
     ComPtr<IMFSinkWriter> writer;ComPtr<IMFMediaType> video;
     TRY_HR(MFCreateSinkWriterFromURL(path,nullptr,nullptr,&writer));
@@ -77,9 +82,9 @@ HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height
     TRY_HR(video->SetUINT32(MF_MT_INTERLACE_MODE,MFVideoInterlace_Progressive));
     TRY_HR(video->SetUINT32(MF_MT_AVG_BITRATE,8000000));
     // Same compressed input and output type: H264 pass-through, no encoder transform.
-    Export e{};e.writer=writer.Get();e.first=stats.first_frame;e.fps=fps;e.system=system;e.mic=mic;e.audioOffset=audioOffset;
+    Export e{};e.writer=writer.Get();e.first=stats.first_frame;e.fps=fps;e.system=system;e.mic=mic;e.audioOffset=audioOffset;e.tracks=tracks;e.trackCount=trackCount;
     TRY_HR(writer->AddStream(video.Get(),&e.video));TRY_HR(writer->SetInputMediaType(e.video,video.Get(),nullptr));
-    if(system||mic) {
+    if(system||mic||trackCount) {
         ComPtr<IMFMediaType> out,in;TRY_HR(audioType(&out,true));TRY_HR(audioType(&in,false));
         TRY_HR(writer->AddStream(out.Get(),&e.audio));TRY_HR(writer->SetInputMediaType(e.audio,in.Get(),nullptr));
     }
@@ -91,14 +96,32 @@ HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height
 }
 }
 HRESULT esalt_write_mp4(const wchar_t* path,void* ring,uint32_t width,uint32_t height,uint32_t fps,
-    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset) {
+    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset,const AudioRing* const* tracks,uint32_t trackCount) {
     if(!path||!ring||!width||!height||!fps)return E_INVALIDARG;
     MfScope scope;TRY_HR(MFStartup(MF_VERSION));scope.started=true;
     std::wstring temp=std::wstring(path)+L".partial.mp4";
     if(GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES || GetFileAttributesW(temp.c_str())!=INVALID_FILE_ATTRIBUTES)
         return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
-    auto hr=exportFile(temp.c_str(),ring,width,height,fps,system,mic,audioOffset);
+    auto hr=exportFile(temp.c_str(),ring,width,height,fps,system,mic,audioOffset,tracks,trackCount);
     if(SUCCEEDED(hr)&&!MoveFileExW(temp.c_str(),path,MOVEFILE_WRITE_THROUGH))hr=HRESULT_FROM_WIN32(GetLastError());
     if(FAILED(hr))DeleteFileW(temp.c_str());
     return hr;
+}
+
+HRESULT esalt_write_track_wav(const wchar_t* path,const AudioRing* track,uint64_t first,uint64_t frames){
+    if(!path||frames>600ull*48000)return E_INVALIDARG;
+    HANDLE file=CreateFileW(path,GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE)return HRESULT_FROM_WIN32(GetLastError());
+    auto bytes=uint32_t(frames*4);
+    uint32_t header[]={0x46464952,36+bytes,0x45564157,0x20746d66,16,0x00020001,48000,192000,0x00100004,0x61746164,bytes};
+    auto put=[&](const void* data,DWORD n){DWORD written{};return WriteFile(file,data,n,&written,nullptr)&&written==n;};
+    bool ok=put(header,sizeof(header));
+    std::array<int16_t,2048> pcm{};
+    for(uint64_t offset=0;ok&&offset<frames;){
+        uint32_t n=uint32_t(std::min<uint64_t>(1024,frames-offset));
+        for(uint32_t i=0;i<n;++i)for(int c=0;c<2;++c)pcm[i*2+c]=track?track->get(int64_t(first+offset+i),c):0;
+        ok=put(pcm.data(),n*4);offset+=n;
+    }
+    CloseHandle(file);
+    if(!ok){DeleteFileW(path);return E_FAIL;}return S_OK;
 }

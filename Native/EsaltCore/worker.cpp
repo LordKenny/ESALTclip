@@ -12,15 +12,18 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <array>
+#include <sstream>
 namespace {
 constexpr uint32_t fps=60,capacity=128u*1024u*1024u;
 using RingPtr=std::unique_ptr<void,decltype(&esalt_replay_destroy)>;
-struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;};
+struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};};
 struct State {
     std::atomic<bool> stop{},failed{};
     std::mutex videoMutex;
     RingPtr ring{nullptr,esalt_replay_destroy};
     std::unique_ptr<AudioWorker> system,mic;
+    std::array<std::unique_ptr<ProcessTrack>,3> tracks;
     uint32_t width{},height{};
     uint64_t audioOffset{};
 };
@@ -48,7 +51,8 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
     void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,capacity,&r)))return hr;
     s.ring.reset(r);
     const auto audioEpoch=esalt_qpc100ns();
-    if(cfg.system!=L"-"){s.system=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
+    if(cfg.multi&&cfg.gameAudio){for(auto& t:s.tracks){t=std::make_unique<ProcessTrack>(48000ll*(cfg.seconds+5));if(FAILED(hr=t->start(audioEpoch,cfg.systemVolume)))return hr;}}
+    if(!cfg.multi&&cfg.system!=L"-"){s.system=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.system->start(true,audioEpoch,cfg.system,cfg.systemVolume)))return hr;}
     if(cfg.mic!=L"-"){s.mic=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.mic->start(false,audioEpoch,cfg.mic,cfg.micVolume)))return hr;}
@@ -82,6 +86,7 @@ int32_t clonePacket(const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint
 HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
     RingPtr copy(nullptr,esalt_replay_destroy);
     std::unique_ptr<AudioRing> system,mic;
+    std::array<std::unique_ptr<AudioRing>,3> tracks;
     {
         std::lock_guard<std::mutex> lock(s.videoMutex);
         EsaltReplayStats stats{};auto hr=esalt_replay_stats(s.ring.get(),&stats);
@@ -91,8 +96,19 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
         if(esalt_replay_packets(s.ring.get(),clonePacket,&c)!=S_OK)return E_FAIL;
         if(s.system)system=std::make_unique<AudioRing>(s.system->capture.snapshot());
         if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
+        if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
     }
-    return esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,system.get(),mic.get(),s.audioOffset);
+    if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,system.get(),mic.get(),s.audioOffset);
+    std::array<const AudioRing*,4> sources={tracks[0].get(),tracks[1].get(),tracks[2].get(),mic.get()};
+    EsaltReplayStats stats{};esalt_replay_stats(copy.get(),&stats);
+    auto hr=esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,nullptr,nullptr,s.audioOffset,sources.data(),4);
+    if(FAILED(hr))return hr;
+    for(size_t i=0;i<sources.size();++i){
+        auto name=path+L".track"+std::to_wstring(i)+L".wav";
+        hr=esalt_write_track_wav(name.c_str(),sources[i],s.audioOffset+stats.first_frame*48000/fps,stats.frames*48000/fps);
+        if(FAILED(hr))return hr;
+    }
+    return S_OK;
 }
 std::wstring widen(const std::string& str){
     int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,str.data(),int(str.size()),nullptr,0);
@@ -107,9 +123,10 @@ bool number(const wchar_t* text,uint32_t& result,uint32_t lo,uint32_t hi){
 }
 int wmain(int argc,wchar_t** argv){
     Config cfg{};
-    if(argc!=7||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
+    if((argc!=7&&argc!=9)||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
        !number(argv[5],cfg.systemVolume,0,100)||!number(argv[6],cfg.micVolume,0,100))return 1;
     cfg.system=argv[3];cfg.mic=argv[4];
+    if(argc==9){cfg.multi=std::wcscmp(argv[7],L"multi")==0;cfg.gameAudio=std::wcscmp(argv[8],L"1")==0;}
     Com com;if(FAILED(com.hr))return 2;
     State state;Startup startup;auto ready=startup.promise.get_future();
     std::thread thread([&]{
@@ -126,6 +143,14 @@ int wmain(int argc,wchar_t** argv){
         std::string command;
         while(std::getline(std::cin,command)){
             if(command=="STOP")break;
+            if(cfg.multi&&command.rfind("PIDS ",0)==0){
+                std::istringstream input(command.substr(5));std::array<DWORD,3> ids{};std::string extra;
+                if((input>>ids[0]>>ids[1]>>ids[2])&&!(input>>extra)){
+                    for(size_t i=0;i<ids.size();++i)if(state.tracks[i])state.tracks[i]->target(ids[i]);
+                    std::cout<<"OK"<<std::endl;
+                }else std::cout<<"ERROR invalid PIDS"<<std::endl;
+                continue;
+            }
             if(command.rfind("SAVE ",0)==0&&!state.failed){
                 auto path=widen(command.substr(5));
                 HRESULT result=E_FAIL;
@@ -138,5 +163,6 @@ int wmain(int argc,wchar_t** argv){
     state.stop=true;thread.join();
     if(state.system)state.system->stop();
     if(state.mic)state.mic->stop();
+    for(auto& t:state.tracks)if(t)t->stop();
     return state.failed?4:exit;
 }
