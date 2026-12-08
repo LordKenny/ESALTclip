@@ -1,0 +1,61 @@
+#pragma once
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <stdexcept>
+class ReplayRing {
+    struct Gop { uint64_t first, frames; uint32_t offset, bytes; };
+    std::unique_ptr<uint8_t[]> storage_;
+    std::deque<Gop> gops_;
+    uint32_t capacity_, used_{}, tail_{};
+    uint64_t duration_, last_{}, discarded_{};
+    bool seen_{};
+    void evict() noexcept {
+        used_-=gops_.front().bytes;
+        discarded_+=gops_.front().frames;
+        gops_.pop_front();
+    }
+    void clear() noexcept { while(!gops_.empty()) evict(); tail_=0; }
+public:
+    struct Stats { uint64_t first,last,frames,discarded; uint32_t bytes,capacity,gops; };
+    ReplayRing(uint32_t capacity,uint64_t duration):
+        storage_(new uint8_t[capacity]),capacity_(capacity),duration_(duration) {
+        if(!capacity || !duration) throw std::invalid_argument("replay size");
+    }
+    // False means dropped; next IDR can restart the ring.
+    bool push(const uint8_t* data,uint32_t n,uint64_t frame,bool idr) {
+        if(!data || !n) return false;
+        if(seen_ && (last_==UINT64_MAX || frame!=last_+1)) clear();
+        seen_=true; last_=frame;
+        if(n>capacity_) { clear(); ++discarded_; return false; }
+        if(!idr && gops_.empty()) { ++discarded_; return false; }
+        if(idr) gops_.push_back({frame,0,tail_,0});
+        // Only discard complete GOPs; never keep an undecodable suffix.
+        while(n>capacity_-used_ && gops_.size()>1) evict();
+        if(n>capacity_-used_) { clear(); ++discarded_; return false; }
+        uint32_t first=std::min(n,capacity_-tail_);
+        std::memcpy(storage_.get()+tail_,data,first);
+        if(n>first) std::memcpy(storage_.get(),data+first,n-first);
+        tail_=static_cast<uint32_t>((uint64_t(tail_)+n)%capacity_);
+        used_+=n; gops_.back().bytes+=n; ++gops_.back().frames;
+        // Keep the IDR immediately preceding the requested duration, when available.
+        uint64_t cutoff=frame>=duration_-1 ? frame-(duration_-1) : 0;
+        while(gops_.size()>1 && gops_[1].first<=cutoff) evict();
+        return true;
+    }
+    Stats stats() const noexcept {
+        if(gops_.empty()) return {0,0,0,discarded_,0,capacity_,0};
+        return {gops_.front().first,last_,last_-gops_.front().first+1,discarded_,
+            used_,capacity_,static_cast<uint32_t>(gops_.size())};
+    }
+    // Caller serializes access; callback must not reenter this ring.
+    template<class Sink> bool write(Sink sink) const {
+        if(gops_.empty()) return false;
+        uint32_t offset=gops_.front().offset;
+        uint32_t first=std::min(used_,capacity_-offset);
+        return sink(storage_.get()+offset,first) &&
+            (used_==first || sink(storage_.get(),used_-first));
+    }
+};

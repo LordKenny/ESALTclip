@@ -20,4 +20,17 @@ typedef int32_t (*EsaltPacketCallback)(const uint8_t*, uint32_t, uint64_t, uint3
 ESALT_API int32_t esalt_nvenc_start(void* handle, uint32_t fps, uint32_t qp);
 ESALT_API int32_t esalt_nvenc_frame(void* handle, uint64_t frame, EsaltPacketCallback callback, void* user);
 ESALT_API void esalt_nvenc_stop(void* handle);
+// Video-only Annex B ring. All calls on a ring must be serialized by its owner.
+// Push returns S_FALSE when an entire undecodable GOP was dropped.
+// The sink is synchronous, must not reenter and returns zero on success.
+struct EsaltReplayStats {
+    uint64_t first_frame,last_frame,frames,discarded_frames;
+    uint32_t bytes,capacity,gops;
+};
+typedef int32_t (*EsaltReplayWriteCallback)(const uint8_t*,uint32_t,void*);
+ESALT_API int32_t esalt_replay_create(uint32_t fps,uint32_t seconds,uint32_t capacity,void** handle);
+ESALT_API void esalt_replay_destroy(void* handle);
+ESALT_API int32_t esalt_replay_push(void* handle,const uint8_t* data,uint32_t size,uint64_t frame,uint32_t idr);
+ESALT_API int32_t esalt_replay_stats(void* handle,EsaltReplayStats* stats);
+ESALT_API int32_t esalt_replay_write(void* handle,EsaltReplayWriteCallback callback,void* user);
 }
