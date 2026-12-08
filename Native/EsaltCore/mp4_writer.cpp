@@ -91,7 +91,7 @@ HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height
 }
 }
 HRESULT esalt_write_mp4(const wchar_t* path,void* ring,uint32_t width,uint32_t height,uint32_t fps,
-    const AudioRing* system,const AudioRing* mic) {
+    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset) {
     if(!path||!ring||!width||!height||!fps)return E_INVALIDARG;
     MfScope scope;TRY_HR(MFStartup(MF_VERSION));scope.started=true;
     std::wstring temp=std::wstring(path)+L".partial.mp4";
