@@ -236,7 +236,7 @@ public sealed class ReplayCaptureService
                 var native = new NativeReplayService();
                 try
                 {
-                    await native.StartAsync(settings);
+                    await native.StartAsync(settings,AutomaticGamePid);
                     _native = native;
                     ActiveEncoder = new EncoderProfile("h264_nvenc","ESALT Core (NVENC natif)",true,null);
                     CaptureDiagnostics.Write("Native replay started");

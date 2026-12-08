@@ -838,7 +838,7 @@
                       <TextBlock Text="Règle la durée, le raccourci et le démarrage automatique." Style="{StaticResource Description}" Margin="0,6,0,14" TextWrapping="Wrap"/>
                       <CheckBox x:Name="AutoStartReplayCheckBox" Content="Activer le replay au lancement d’ESALT Clip" IsChecked="True" Foreground="#E9EDF7" Margin="0,0,0,15"/>
                       <CheckBox x:Name="NativeReplayCheckBox" Content="Utiliser ESALT Core (expérimental NVIDIA)" Foreground="#E9EDF7" Margin="0,0,0,6"/>
-                      <TextBlock Text="DXGI, 60 FPS, 5–60 s. AAC stéréo 128 kb/s, sans curseur ni pistes par application. FFmpeg en secours au démarrage." Style="{StaticResource Description}" Margin="0,0,0,15" TextWrapping="Wrap"/>
+                      <TextBlock Text="DXGI, 60 FPS, 5–60 s, sans curseur. Multipiste expérimental : FFmpeg uniquement à la sauvegarde des pistes. FFmpeg en secours au démarrage." Style="{StaticResource Description}" Margin="0,0,0,15" TextWrapping="Wrap"/>
                       <TextBlock Text="Durée du clip (secondes)"/>
                       <TextBox x:Name="ReplayDurationTextBox" Text="60" Height="36" Margin="0,6,0,15"/>
                       <TextBlock Text="Raccourci clavier global"/>

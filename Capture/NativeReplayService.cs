@@ -14,6 +14,11 @@ internal sealed class NativeReplayService
     private readonly object _log = new();
     private string _lastError = "";
     private readonly SemaphoreSlim _commands = new(1,1);
+    private CancellationTokenSource? _trackCancellation;
+    private Task? _trackMonitor;
+    private string[]? _trackNames;
+    private string? _sidecarEncoder;
+    private int _audioBitrate;
     public bool IsRunning => _process is { HasExited: false } && !_failed;
     public bool HasFailed => _failed || _process is { HasExited: true };
     public string LastError { get { lock (_log) return _lastError; } }
@@ -22,7 +27,7 @@ internal sealed class NativeReplayService
         if (!t.Gpu || t.Key != "gpu") return "Source DXGI requise";
         if (s.Encoder is not ("auto" or "nvenc")) return "Encodeur NVIDIA requis";
         if (s.FPS != 60 || s.ReplaySeconds is < 5 or > 60) return "Profil natif : 60 FPS et 5–60 s";
-        if (s.SeparateApplicationAudio) return "Pistes par application non prises en charge";
+        if (s.SeparateApplicationAudio && !OperatingSystem.IsWindowsVersionAtLeast(10,0,20348)) return "Multipiste : Windows build 20348 ou plus récent requis";
         return null;
     }
     private void Log(string message)
@@ -34,8 +39,15 @@ internal sealed class NativeReplayService
         }
         Debug.WriteLine(message);
     }
-    public async Task StartAsync(CaptureSettings settings)
+    public async Task StartAsync(CaptureSettings settings,Func<int> automaticGamePid)
     {
+        if (settings.SeparateApplicationAudio)
+        {
+            _sidecarEncoder=FFmpegLocator.Find("ffmpeg.exe");
+            _audioBitrate=Math.Clamp(settings.AudioBitrate,64,320);
+            var names=GameDetectionRules.TrackNames(settings.AutoDetectGame,settings.TrackedApplications);
+            _trackNames=[names.ElementAtOrDefault(0)??"Piste libre 1",names.ElementAtOrDefault(1)??"Piste libre 2",names.ElementAtOrDefault(2)??"Piste libre 3","Microphone"];
+        }
         var file = Path.Combine(AppContext.BaseDirectory,"NativeCore","EsaltCoreWorker.exe");
         if (!File.Exists(file)) throw new FileNotFoundException("ESALT Core non installé.");
         var psi = new ProcessStartInfo(file)
@@ -53,6 +65,11 @@ internal sealed class NativeReplayService
             ((int)Math.Clamp(settings.GameAudioVolume,0,100)).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ((int)Math.Clamp(settings.MicrophoneVolume,0,100)).ToString(System.Globalization.CultureInfo.InvariantCulture)
         }) psi.ArgumentList.Add(a);
+        if(settings.SeparateApplicationAudio)
+        {
+            psi.ArgumentList.Add("multi");
+            psi.ArgumentList.Add(settings.GameAudioEnabled?"1":"0");
+        }
         _process=Process.Start(psi) ?? throw new InvalidOperationException("Démarrage ESALT Core impossible.");
         _process.ErrorDataReceived += (_,e) =>
         {
@@ -64,21 +81,121 @@ internal sealed class NativeReplayService
         var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15));
         if (response!="READY" || !IsRunning)
             throw new InvalidOperationException("ESALT Core : " + (LastError.Length == 0 ? "initialisation échouée" : LastError.Trim()));
+        if(settings.SeparateApplicationAudio && settings.GameAudioEnabled)
+        {
+            _trackCancellation=new CancellationTokenSource();
+            var token=_trackCancellation.Token;
+            _trackMonitor=Task.Run(()=>TrackLoopAsync(settings,automaticGamePid,token));
+        }
+    }
+    private static int FindPid(string name,HashSet<int> excluded)
+    {
+        var processes=Process.GetProcessesByName(name);
+        try
+        {
+            int fallback=0;
+            foreach(var p in processes)
+            {
+                try
+                {
+                    if(p.HasExited||excluded.Contains(p.Id))continue;
+                    if(p.MainWindowHandle!=IntPtr.Zero)return p.Id;
+                    if(fallback==0)fallback=p.Id;
+                }
+                catch(InvalidOperationException){}
+            }
+            return fallback;
+        }
+        finally {foreach(var p in processes)p.Dispose();}
+    }
+    private async Task TrackLoopAsync(CaptureSettings settings,Func<int> automaticGamePid,CancellationToken token)
+    {
+        string[] names=GameDetectionRules.TrackNames(settings.AutoDetectGame,settings.TrackedApplications);
+        string previous="";
+        try
+        {
+            while(!token.IsCancellationRequested&&IsRunning)
+            {
+                int[] ids=new int[3];
+                HashSet<int> used=new();
+                for(int i=0;i<names.Length;i++)
+                {
+                    int pid=settings.AutoDetectGame&&i==0?automaticGamePid():FindPid(names[i],used);
+                    if(pid>0&&used.Add(pid))ids[i]=pid;
+                }
+                string command="PIDS "+string.Join(" ",ids);
+                if(command!=previous)
+                {
+                    await _commands.WaitAsync(token);
+                    try
+                    {
+                        if(!IsRunning||_process is null)return;
+                        await _process.StandardInput.WriteLineAsync(command);
+                        await _process.StandardInput.FlushAsync();
+                        var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                        if(response!="OK")throw new InvalidOperationException("ESALT Core PIDS: "+response);
+                        previous=command;
+                    }
+                    finally{_commands.Release();}
+                }
+                await Task.Delay(750,token);
+            }
+        }
+        catch(OperationCanceledException) when(token.IsCancellationRequested){}
+        catch(Exception ex){Log(ex.Message);_failed=true;}
+    }
+    private async Task BuildSidecarAsync(string input,string output)
+    {
+        var psi=new ProcessStartInfo(_sidecarEncoder!)
+        {
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true
+        };
+        foreach(string arg in new[]{"-nostdin","-hide_banner","-loglevel","error","-n"})psi.ArgumentList.Add(arg);
+        for(int i=0;i<4;i++){psi.ArgumentList.Add("-i");psi.ArgumentList.Add(input+".track"+i+".wav");}
+        for(int i=0;i<4;i++)
+        {
+            foreach(string arg in new[]{"-map",i+":a:0","-metadata:s:a:"+i,"handler_name="+_trackNames![i],"-disposition:a:"+i,i==0?"default":"0"})psi.ArgumentList.Add(arg);
+        }
+        foreach(string arg in new[]{"-vn","-c:a","aac","-b:a",_audioBitrate+"k","-ar","48000","-ac","2","-movflags","+faststart","-f","mp4",output})psi.ArgumentList.Add(arg);
+        using var process=Process.Start(psi)??throw new InvalidOperationException("Export multipiste impossible.");
+        BackgroundProcessPriority.TryLower(process);
+        var errors=BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
+        try{await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(2));}
+        catch(TimeoutException){if(!process.HasExited)process.Kill(true);await process.WaitForExitAsync();await errors;throw;}
+        var message=(await errors).Text;
+        if(process.ExitCode!=0||!File.Exists(output))throw new InvalidOperationException("Export multipiste : "+message);
     }
     public async Task<string> SaveAsync(string? gameName)
     {
         await _commands.WaitAsync();
-        string? path=null;
+        string? path=null, staging=null, publishedTracks=null;
+        bool committed=false;
         try
         {
             if (!IsRunning || _process is null) throw new InvalidOperationException("Replay natif indisponible.");
             string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge");
             Directory.CreateDirectory(dir);
             path=Path.Combine(dir,$"Replay_{GameDetectionRules.FilePrefix(gameName)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");
-            await _process.StandardInput.WriteLineAsync("SAVE " + path);
+            string input=path;
+            if(_trackNames is not null)
+            {
+                staging=Path.Combine(dir,".native-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(staging);
+                input=Path.Combine(staging,"clip.mp4");
+            }
+            await _process.StandardInput.WriteLineAsync("SAVE " + input);
             await _process.StandardInput.FlushAsync();
             var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromMinutes(2));
-            if (response!="SAVED" || !File.Exists(path)) throw new InvalidOperationException("Export ESALT Core : " + response + " " + LastError);
+            if (response!="SAVED" || !File.Exists(input)) throw new InvalidOperationException("Export ESALT Core : " + response + " " + LastError);
+            if(staging is not null)
+            {
+                string sidecar=Path.Combine(staging,"tracks.m4a");
+                await BuildSidecarAsync(input,sidecar);
+                File.Move(sidecar,path+".tracks.m4a");
+                publishedTracks=path+".tracks.m4a";
+                File.Move(input,path);
+            }
+            committed=true;
             return path;
         }
         catch (TimeoutException)
@@ -90,11 +207,16 @@ internal sealed class NativeReplayService
         finally
         {
             if (path is not null) {try {File.Delete(path+".partial.mp4");}catch(IOException){}catch(UnauthorizedAccessException){}}
+            if(!committed&&publishedTracks is not null){try{File.Delete(publishedTracks);}catch(IOException){}catch(UnauthorizedAccessException){}}
+            if(staging is not null){try{Directory.Delete(staging,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
             _commands.Release();
         }
     }
     public async Task StopAsync()
     {
+        _trackCancellation?.Cancel();
+        if(_trackMonitor is not null)await _trackMonitor;
+        _trackCancellation?.Dispose();_trackCancellation=null;_trackMonitor=null;
         await _commands.WaitAsync();
         try
         {
