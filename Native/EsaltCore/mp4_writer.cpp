@@ -1,4 +1,5 @@
 #include "mp4_writer.h"
+#include "audio_timeline.h"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -34,7 +35,7 @@ HRESULT audioType(IMFMediaType** out,bool aac) {
 }
 struct Export {
     IMFSinkWriter* writer{};DWORD video{},audio{};
-    uint64_t first{},audioPos{};uint32_t fps{};
+    uint64_t first{},audioPos{},audioOffset{};uint32_t fps{};
     const AudioRing* system{};const AudioRing* mic{};
     HRESULT hr{S_OK};
     HRESULT audioUntil(uint64_t end) {
@@ -43,9 +44,8 @@ struct Export {
         while(audioPos<end) {
             auto n=uint32_t(std::min<uint64_t>(1024,end-audioPos));
             for(uint32_t i=0;i<n;++i)for(int c=0;c<2;++c) {
-                auto pos=int64_t(first*48000/fps+audioPos+i);
-                int x=(system?system->get(pos,c):0)+(mic?mic->get(pos,c):0);
-                pcm[i*2+c]=int16_t(std::clamp(x,-32768,32767));
+                auto pos=int64_t(audioOffset+first*48000/fps+audioPos+i);
+                pcm[i*2+c]=mixStereoSample(system?system->get(pos,c):mic->get(pos,c),mic&&system?mic->get(pos,c):0,system&&mic);
             }
             auto time=LONGLONG(audioPos*10000000/48000);
             auto duration=LONGLONG((audioPos+n)*10000000/48000)-time;
@@ -65,7 +65,7 @@ struct Export {
     }
 };
 HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height,uint32_t fps,
-    const AudioRing* system,const AudioRing* mic) {
+    const AudioRing* system,const AudioRing* mic,uint64_t audioOffset) {
     EsaltReplayStats stats{};TRY_HR(esalt_replay_stats(ring,&stats));if(!stats.frames)return E_INVALIDARG;
     ComPtr<IMFSinkWriter> writer;ComPtr<IMFMediaType> video;
     TRY_HR(MFCreateSinkWriterFromURL(path,nullptr,nullptr,&writer));
@@ -77,7 +77,7 @@ HRESULT exportFile(const wchar_t* path,void* ring,uint32_t width,uint32_t height
     TRY_HR(video->SetUINT32(MF_MT_INTERLACE_MODE,MFVideoInterlace_Progressive));
     TRY_HR(video->SetUINT32(MF_MT_AVG_BITRATE,8000000));
     // Same compressed input and output type: H264 pass-through, no encoder transform.
-    Export e{};e.writer=writer.Get();e.first=stats.first_frame;e.fps=fps;e.system=system;e.mic=mic;
+    Export e{};e.writer=writer.Get();e.first=stats.first_frame;e.fps=fps;e.system=system;e.mic=mic;e.audioOffset=audioOffset;
     TRY_HR(writer->AddStream(video.Get(),&e.video));TRY_HR(writer->SetInputMediaType(e.video,video.Get(),nullptr));
     if(system||mic) {
         ComPtr<IMFMediaType> out,in;TRY_HR(audioType(&out,true));TRY_HR(audioType(&in,false));
@@ -97,7 +97,7 @@ HRESULT esalt_write_mp4(const wchar_t* path,void* ring,uint32_t width,uint32_t h
     std::wstring temp=std::wstring(path)+L".partial.mp4";
     if(GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES || GetFileAttributesW(temp.c_str())!=INVALID_FILE_ATTRIBUTES)
         return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
-    auto hr=exportFile(temp.c_str(),ring,width,height,fps,system,mic);
+    auto hr=exportFile(temp.c_str(),ring,width,height,fps,system,mic,audioOffset);
     if(SUCCEEDED(hr)&&!MoveFileExW(temp.c_str(),path,MOVEFILE_WRITE_THROUGH))hr=HRESULT_FROM_WIN32(GetLastError());
     if(FAILED(hr))DeleteFileW(temp.c_str());
     return hr;
