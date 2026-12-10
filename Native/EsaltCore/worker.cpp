@@ -1,4 +1,5 @@
 #include "core.h"
+#include "recovery_policy.h"
 #include "audio_capture.h"
 #include "mp4_writer.h"
 #include <atomic>
@@ -19,7 +20,7 @@ constexpr uint32_t fps=60,capacity=128u*1024u*1024u;
 using RingPtr=std::unique_ptr<void,decltype(&esalt_replay_destroy)>;
 struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};};
 struct State {
-    std::atomic<bool> stop{},failed{};
+    std::atomic<bool> stop{},failed{},recovering{};
     std::mutex videoMutex;
     RingPtr ring{nullptr,esalt_replay_destroy};
     std::unique_ptr<AudioWorker> system,mic;
@@ -39,39 +40,91 @@ static int32_t push(const uint8_t* p,uint32_t n,uint64_t f,uint32_t idr,void* us
     std::lock_guard<std::mutex> lock(s.videoMutex);
     return esalt_replay_push(s.ring.get(),p,n,f,idr)<0?-1:0;
 }
+using SessionPtr=std::unique_ptr<void,decltype(&esalt_destroy)>;
+HRESULT openVideo(SessionPtr& session,EsaltStats& st,const Config& cfg) {
+    void* raw{};
+    auto hr=esalt_create(0,0,&raw);
+    if(FAILED(hr))return hr;
+    SessionPtr next(raw,esalt_destroy);
+    st={};
+    for(int i=0;i<20&&!st.updated;++i){
+        hr=esalt_poll(raw,100,&st);
+        if(FAILED(hr))return hr;
+    }
+    if(!st.updated)return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+    if(FAILED(hr=esalt_nvenc_start(raw,fps,cfg.qp)))return hr;
+    session=std::move(next);
+    return S_OK;
+}
+HRESULT openWithRetry(State& s,SessionPtr& session,EsaltStats& st,const Config& cfg){
+    auto until=std::chrono::steady_clock::now()+std::chrono::seconds(20);
+    HRESULT hr=E_ABORT;
+    while(!s.stop){
+        hr=openVideo(session,st,cfg);
+        if(SUCCEEDED(hr))return hr;
+        if(!recoverableCapture(hr)||std::chrono::steady_clock::now()>=until)return hr;
+        for(int i=0;i<5&&!s.stop;++i)std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return E_ABORT;
+}
+HRESULT resetRing(State& s,const Config& cfg,const EsaltStats& st,uint64_t audioEpoch){
+    // Free old compressed data before allocating a fresh, compatible GOP history.
+    std::lock_guard<std::mutex> lock(s.videoMutex);
+    s.ring.reset();
+    void* r{};
+    auto hr=esalt_replay_create(fps,cfg.seconds,capacity,&r);
+    if(FAILED(hr))return hr;
+    s.ring.reset(r);s.width=st.width;s.height=st.height;
+    s.audioOffset=(esalt_qpc100ns()-audioEpoch)*48000/10000000;
+    return S_OK;
+}
 HRESULT capture(State& s,const Config& cfg,Startup& startup){
     Com com;if(FAILED(com.hr))return com.hr;
-    void* raw{};auto hr=esalt_create(0,0,&raw);if(FAILED(hr))return hr;
-    std::unique_ptr<void,decltype(&esalt_destroy)> session(raw,esalt_destroy);
+    SessionPtr session(nullptr,esalt_destroy);
     EsaltStats st{};
-    for(int i=0;i<30&&!st.updated;++i){hr=esalt_poll(raw,100,&st);if(FAILED(hr))return hr;}
-    if(!st.updated)return E_FAIL;
-    s.width=st.width;s.height=st.height;
-    if(FAILED(hr=esalt_nvenc_start(raw,fps,cfg.qp)))return hr;
-    void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,capacity,&r)))return hr;
-    s.ring.reset(r);
+    auto hr=openWithRetry(s,session,st,cfg);
+    if(FAILED(hr))return s.stop?S_OK:hr;
     const auto audioEpoch=esalt_qpc100ns();
     if(cfg.multi&&cfg.gameAudio){for(auto& t:s.tracks){t=std::make_unique<ProcessTrack>(48000ll*(cfg.seconds+5));if(FAILED(hr=t->start(audioEpoch,cfg.systemVolume)))return hr;}}
     if(!cfg.multi&&cfg.system!=L"-"){s.system=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.system->start(true,audioEpoch,cfg.system,cfg.systemVolume)))return hr;}
     if(cfg.mic!=L"-"){s.mic=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.mic->start(false,audioEpoch,cfg.mic,cfg.micVolume)))return hr;}
-    s.audioOffset=(esalt_qpc100ns()-audioEpoch)*48000/10000000;
+    if(FAILED(hr=resetRing(s,cfg,st,audioEpoch)))return hr;
     auto start=std::chrono::steady_clock::now();
-    for(uint64_t i=0;!s.stop;++i){
+    uint64_t i=0;
+    while(!s.stop){
         auto deadline=start+std::chrono::microseconds(i*1000000/fps);
         std::this_thread::sleep_until(deadline);
         if(s.stop)break;
-        if(std::chrono::steady_clock::now()-deadline>std::chrono::seconds(2))return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         if(s.system&&FAILED(hr=s.system->status()))return hr;
         if(s.mic&&FAILED(hr=s.mic->status()))return hr;
-        if(FAILED(hr=esalt_poll(raw,0,&st)))return hr;
-        if(FAILED(hr=esalt_nvenc_frame(raw,i,push,&s)))return hr;
-        if(!startup.sent&&i>=fps*2-1){
+        if(std::chrono::steady_clock::now()-deadline>std::chrono::seconds(2))hr=DXGI_ERROR_ACCESS_LOST;
+        else hr=esalt_poll(session.get(),0,&st);
+        if(FAILED(hr)){
+            if(!recoverableCapture(hr))return hr;
+            s.recovering=true;
+            error("RECOVERING capture",hr);
+            session.reset();
+            // The previous frame size and encoder headers may no longer match.
+            // Never mix old and new resolution/encoder epochs in one MP4.
+            {std::lock_guard<std::mutex> lock(s.videoMutex);s.ring.reset();}
+            hr=openWithRetry(s,session,st,cfg);
+            if(FAILED(hr))return s.stop?S_OK:hr;
+            if(FAILED(hr=resetRing(s,cfg,st,audioEpoch)))return hr;
+            i=0;start=std::chrono::steady_clock::now();
+            continue;
+        }
+        if(FAILED(hr=esalt_nvenc_frame(session.get(),i,push,&s)))return hr;
+        if((!startup.sent||s.recovering)&&i>=fps*2-1){
             EsaltReplayStats stats{};
             {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&stats);}
-            if(stats.frames>=fps)startup.send(S_OK);
+            if(stats.frames>=fps){
+                startup.send(S_OK);
+                if(s.recovering.exchange(false)){std::fprintf(stderr,"RECOVERED capture %ux%u\n",st.width,st.height);std::fflush(stderr);}
+            }
         }
+        ++i;
     }
     return S_OK;
 }
@@ -87,8 +140,11 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
     RingPtr copy(nullptr,esalt_replay_destroy);
     std::unique_ptr<AudioRing> system,mic;
     std::array<std::unique_ptr<AudioRing>,3> tracks;
+    uint32_t width{},height{};uint64_t audioOffset{};
     {
         std::lock_guard<std::mutex> lock(s.videoMutex);
+        if(s.recovering||!s.ring)return HRESULT_FROM_WIN32(ERROR_RETRY);
+        width=s.width;height=s.height;audioOffset=s.audioOffset;
         EsaltReplayStats stats{};auto hr=esalt_replay_stats(s.ring.get(),&stats);
         if(FAILED(hr)||!stats.frames)return E_FAIL;
         void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,stats.bytes,&r)))return hr;
@@ -98,14 +154,14 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
         if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
         if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
     }
-    if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,system.get(),mic.get(),s.audioOffset);
+    if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),width,height,fps,system.get(),mic.get(),audioOffset);
     std::array<const AudioRing*,4> sources={tracks[0].get(),tracks[1].get(),tracks[2].get(),mic.get()};
     EsaltReplayStats stats{};esalt_replay_stats(copy.get(),&stats);
-    auto hr=esalt_write_mp4(path.c_str(),copy.get(),s.width,s.height,fps,nullptr,nullptr,s.audioOffset,sources.data(),4);
+    auto hr=esalt_write_mp4(path.c_str(),copy.get(),width,height,fps,nullptr,nullptr,audioOffset,sources.data(),4);
     if(FAILED(hr))return hr;
     for(size_t i=0;i<sources.size();++i){
         auto name=path+L".track"+std::to_wstring(i)+L".wav";
-        hr=esalt_write_track_wav(name.c_str(),sources[i],s.audioOffset+stats.first_frame*48000/fps,stats.frames*48000/fps);
+        hr=esalt_write_track_wav(name.c_str(),sources[i],audioOffset+stats.first_frame*48000/fps,stats.frames*48000/fps);
         if(FAILED(hr))return hr;
     }
     return S_OK;

@@ -183,6 +183,10 @@ public partial class MainWindow : Window
         else if (_replayExpected && IsVisible && WindowState != WindowState.Minimized)
         {
             UpdateReplayControls();
+            if (_replay.IsRecovering)
+                SetReplayStatus("ESALT Core : récupération de la capture DXGI…", Brushes.Gold);
+            else if (ReplayStatusText.Text.StartsWith("ESALT Core : récupération", StringComparison.Ordinal))
+                SetReplayStatus("Replay actif : capture DXGI rétablie.", Brushes.LightGreen);
         }
     }
 

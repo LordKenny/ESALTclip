@@ -11,6 +11,9 @@ internal sealed class NativeReplayService
 {
     private Process? _process;
     private volatile bool _failed;
+    private volatile bool _recovering;
+    public bool IsRecovering => _recovering && IsRunning;
+    public bool HasBufferedClip => IsRunning && !_recovering;
     private readonly object _log = new();
     private string _lastError = "";
     private readonly SemaphoreSlim _commands = new(1,1);
@@ -76,9 +79,11 @@ internal sealed class NativeReplayService
             if (e.Data is not { } line) return;
             Log(line);
             if (line.StartsWith("FATAL",StringComparison.Ordinal)) _failed=true;
+            else if(line.StartsWith("RECOVERING",StringComparison.Ordinal)) _recovering=true;
+            else if(line.StartsWith("RECOVERED",StringComparison.Ordinal)) _recovering=false;
         };
         _process.BeginErrorReadLine();
-        var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
         if (response!="READY" || !IsRunning)
             throw new InvalidOperationException("ESALT Core : " + (LastError.Length == 0 ? "initialisation échouée" : LastError.Trim()));
         if(settings.SeparateApplicationAudio && settings.GameAudioEnabled)
@@ -172,7 +177,7 @@ internal sealed class NativeReplayService
         bool committed=false;
         try
         {
-            if (!IsRunning || _process is null) throw new InvalidOperationException("Replay natif indisponible.");
+            if (!HasBufferedClip || _process is null) throw new InvalidOperationException("Replay natif indisponible ou en récupération.");
             string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge");
             Directory.CreateDirectory(dir);
             path=Path.Combine(dir,$"Replay_{GameDetectionRules.FilePrefix(gameName)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");

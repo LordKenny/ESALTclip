@@ -49,7 +49,8 @@ public sealed class ReplayCaptureService
     private string _lastError = "";
     private readonly object _logLock = new();
     private volatile bool _hasBufferedClip;
-    public bool HasBufferedClip => _native is not null ? _native.IsRunning : _hasBufferedClip && IsRunning;
+    public bool HasBufferedClip => _native is not null ? _native.HasBufferedClip : _hasBufferedClip && IsRunning;
+    internal bool IsRecovering => _native?.IsRecovering == true;
     public bool HasWorkerFailure => _native is not null ? _native.HasFailed : IsRunning && (_audioTask is { IsCompleted: true } || _cleanupTask is { IsCompleted: true });
     public string LastError { get { if (_native is not null) return _native.LastError; lock (_logLock) return _lastError; } }
 
