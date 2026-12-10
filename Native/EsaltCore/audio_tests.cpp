@@ -21,5 +21,11 @@ int main(){
     CHECK(mixStereoSample(32767,32767,true)==32767);
     CHECK(mixStereoSample(-32768,-32768,true)==-32768);
     CHECK(mixStereoSample(12345,0,false)==12345);
+    AudioRing lead(96000);
+    int16_t firstTone[]={-32768,100};
+    lead.push(48000,firstTone,1);
+    CHECK(lead.peak(0,48000)==0);
+    CHECK(lead.peak(48000,1)==32768);
+    CHECK(lead.peak(48001,100)==0);
     std::puts("Audio ring and timing tests passed");
 }

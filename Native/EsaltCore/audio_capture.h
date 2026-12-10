@@ -30,6 +30,7 @@ public:
     HRESULT openProcess(DWORD pid,uint32_t volume);
     HRESULT initialize(bool loopback,uint32_t volume,bool process=false);
     AudioRing snapshot(){std::lock_guard<std::mutex> lock(ringMutex_);return ring;}
+    bool hasAudioPacket(){std::lock_guard<std::mutex> lock(ringMutex_);return ring.end()>0;}
     HRESULT pump(uint64_t epoch);
     void stop(){if(running_){client_->Stop();running_=false;}capture_.Reset();client_.Reset();if(readyEvent_){CloseHandle(readyEvent_);readyEvent_=nullptr;}timeline_=AudioTimeline{};}
 };
@@ -51,12 +52,14 @@ public:
 class ProcessTrack {
     std::atomic<DWORD> wanted_{};
     std::atomic<bool> stop_{};
+    std::atomic<bool> initialAttemptDone_{};
     std::thread thread_;
 public:
     AudioCapture capture;
     explicit ProcessTrack(int64_t capacity):capture(capacity){}
     ~ProcessTrack(){stop();}
     void target(DWORD pid){wanted_=pid;}
+    bool primed(){return !wanted_.load() || initialAttemptDone_.load();}
     HRESULT start(uint64_t epoch,uint32_t volume);
     void stop(){stop_=true;if(thread_.joinable())thread_.join();}
 };

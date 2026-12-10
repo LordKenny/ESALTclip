@@ -9,6 +9,14 @@ class AudioRing {
 public:
     explicit AudioRing(int64_t capacity):pcm_(size_t(capacity)*2),capacity_(capacity){}
     int64_t end() const {return end_;}
+    // Diagnostic only: distinguish retained PCM from leading silence in a clip.
+    uint32_t peak(int64_t first,uint32_t frames) const {
+        uint32_t result=0;
+        for(uint32_t i=0;i<frames;++i)for(int c=0;c<2;++c){
+            int32_t x=get(first+i,c);result=std::max(result,uint32_t(x<0?-x:x));
+        }
+        return result;
+    }
     void push(int64_t start,const int16_t* input,uint32_t count,uint32_t volume=100) {
         // Negative positions are before video epoch. Preserve only monotonic tail.
         int64_t skip=std::max<int64_t>(0,end_-start);

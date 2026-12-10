@@ -130,7 +130,7 @@ HRESULT ProcessTrack::start(uint64_t epoch,uint32_t volume){
     try{
         thread_=std::thread([this,epoch,volume]{
             auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-            if(FAILED(com)){std::fprintf(stderr,"Process audio COM failed: %08x\n",unsigned(com));return;}
+            if(FAILED(com)){std::fprintf(stderr,"Process audio COM failed: %08x\n",unsigned(com));initialAttemptDone_=true;return;}
             DWORD active=0,previous=0;
             auto retry=std::chrono::steady_clock::now();
             while(!stop_){
@@ -140,8 +140,10 @@ HRESULT ProcessTrack::start(uint64_t epoch,uint32_t volume){
                     if(pid!=previous){retry=std::chrono::steady_clock::now();previous=pid;}
                     if(pid && std::chrono::steady_clock::now()>=retry){
                         auto hr=capture.openProcess(pid,volume);
-                        if(SUCCEEDED(hr))active=pid;
-                        else {std::fprintf(stderr,"Process audio PID=%lu: 0x%08x\n",static_cast<unsigned long>(pid),unsigned(hr));capture.stop();retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
+                        if(SUCCEEDED(hr)){active=pid;}
+                        initialAttemptDone_=true;
+                        if(FAILED(hr))
+                        {std::fprintf(stderr,"Process audio PID=%lu: 0x%08x\n",static_cast<unsigned long>(pid),unsigned(hr));capture.stop();retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
                     }
                 }
                 if(active){

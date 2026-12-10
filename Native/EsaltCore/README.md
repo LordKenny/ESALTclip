@@ -30,3 +30,6 @@ Managed integration uses the existing per-application checkbox and application/g
 
 ## DXGI recovery
 On recoverable capture errors, release the D3D/NVENC session and retry opening the same adapter/output for approximately 20 seconds with a 500 ms backoff. On success create a fresh video ring and rebase its frame clock to the continuous audio epoch. Old video history is discarded, avoiding mixed dimensions and timestamps; audio workers stay alive. SAVE rejects during recovery; snapshots retain their own dimensions and offset. A persistent failure is reported visibly. No hardware recovery test is implied by HRESULT classification tests.
+
+## Leading audio silence investigation
+Initial application PIDs are passed in worker startup arguments before the capture clock begins; the audio threads get a bounded preroll (up to 3.5 s), including normal endpoint mode. Subsequent PID monitoring remains active. Export logs first-second PCM peak and timeline positions per source; this distinguishes PCM silence from later AAC/container/player behavior. Genuine silence is preserved. No forced shift of the track and no changes to AAC encoding in this patch. If the symptom remains on long-running replays, compare first-second PCM diagnostics with decoded MP4/sidecar. Hardware validation required.

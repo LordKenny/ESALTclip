@@ -18,7 +18,7 @@
 namespace {
 constexpr uint32_t fps=60,capacity=128u*1024u*1024u;
 using RingPtr=std::unique_ptr<void,decltype(&esalt_replay_destroy)>;
-struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};};
+struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};std::array<uint32_t,3> initialPids{};};
 struct State {
     std::atomic<bool> stop{},failed{},recovering{};
     std::mutex videoMutex;
@@ -85,11 +85,30 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
     auto hr=openWithRetry(s,session,st,cfg);
     if(FAILED(hr))return s.stop?S_OK:hr;
     const auto audioEpoch=esalt_qpc100ns();
-    if(cfg.multi&&cfg.gameAudio){for(auto& t:s.tracks){t=std::make_unique<ProcessTrack>(48000ll*(cfg.seconds+5));if(FAILED(hr=t->start(audioEpoch,cfg.systemVolume)))return hr;}}
+    if(cfg.multi&&cfg.gameAudio){
+        for(size_t k=0;k<s.tracks.size();++k){
+            auto& t=s.tracks[k];t=std::make_unique<ProcessTrack>(48000ll*(cfg.seconds+5));
+            t->target(cfg.initialPids[k]);
+            if(FAILED(hr=t->start(audioEpoch,cfg.systemVolume)))return hr;
+        }
+    }
     if(!cfg.multi&&cfg.system!=L"-"){s.system=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.system->start(true,audioEpoch,cfg.system,cfg.systemVolume)))return hr;}
     if(cfg.mic!=L"-"){s.mic=std::make_unique<AudioWorker>(48000ll*(cfg.seconds+5));
         if(FAILED(hr=s.mic->start(false,audioEpoch,cfg.mic,cfg.micVolume)))return hr;}
+    // Allow existing audio sources to activate before the first video frame.
+    // Silence is legitimate, so wait only a bounded time and never require nonzero samples.
+    auto warmUntil=std::chrono::steady_clock::now()+std::chrono::milliseconds(3500);
+    while(!s.stop&&std::chrono::steady_clock::now()<warmUntil){
+        bool ready=(!s.system||s.system->capture.hasAudioPacket())&&(!s.mic||s.mic->capture.hasAudioPacket());
+        for(size_t k=0;k<s.tracks.size();++k)
+            if(s.tracks[k]&&cfg.initialPids[k])ready=ready&&s.tracks[k]->primed()&&s.tracks[k]->capture.hasAudioPacket();
+        if(ready)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        // Keep DXGI acquisition alive during audio initialization.
+        if(FAILED(hr=esalt_poll(session.get(),0,&st)))return hr;
+    }
+    if(s.stop)return S_OK;
     if(FAILED(hr=resetRing(s,cfg,st,audioEpoch)))return hr;
     auto start=std::chrono::steady_clock::now();
     uint64_t i=0;
@@ -154,6 +173,17 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
         if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
         if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
     }
+    EsaltReplayStats clip{};esalt_replay_stats(copy.get(),&clip);
+    auto first=audioOffset+clip.first_frame*48000/fps;
+    auto frames=uint32_t(std::min<uint64_t>(48000,clip.frames*48000/fps));
+    auto report=[&](const char* name,const AudioRing* track){
+        if(!track)return;
+        std::fprintf(stderr,"AUDIO export %s first=%llu end=%lld peak_first_second=%u\n",name,
+            (unsigned long long)first,(long long)track->end(),track->peak(int64_t(first),frames));
+    };
+    report("system",system.get());report("mic",mic.get());
+    for(size_t k=0;k<tracks.size();++k){const char* names[]={"app0","app1","app2"};report(names[k],tracks[k].get());}
+    std::fflush(stderr);
     if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),width,height,fps,system.get(),mic.get(),audioOffset);
     std::array<const AudioRing*,4> sources={tracks[0].get(),tracks[1].get(),tracks[2].get(),mic.get()};
     EsaltReplayStats stats{};esalt_replay_stats(copy.get(),&stats);
@@ -179,10 +209,11 @@ bool number(const wchar_t* text,uint32_t& result,uint32_t lo,uint32_t hi){
 }
 int wmain(int argc,wchar_t** argv){
     Config cfg{};
-    if((argc!=7&&argc!=9)||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
+    if((argc!=7&&argc!=9&&argc!=12)||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
        !number(argv[5],cfg.systemVolume,0,100)||!number(argv[6],cfg.micVolume,0,100))return 1;
     cfg.system=argv[3];cfg.mic=argv[4];
-    if(argc==9){cfg.multi=std::wcscmp(argv[7],L"multi")==0;cfg.gameAudio=std::wcscmp(argv[8],L"1")==0;}
+    if(argc>=9){cfg.multi=std::wcscmp(argv[7],L"multi")==0;cfg.gameAudio=std::wcscmp(argv[8],L"1")==0;}
+    if(argc==12)for(size_t k=0;k<3;++k)if(!number(argv[9+k],cfg.initialPids[k],0,UINT32_MAX))return 1;
     Com com;if(FAILED(com.hr))return 2;
     State state;Startup startup;auto ready=startup.promise.get_future();
     std::thread thread([&]{

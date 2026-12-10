@@ -22,6 +22,19 @@ internal sealed class NativeReplayService
     private string[]? _trackNames;
     private string? _sidecarEncoder;
     private int _audioBitrate;
+    private static string PidString(int[] ids) => string.Join(" ",ids);
+    private static int[] ResolvePids(CaptureSettings settings,Func<int> automaticGamePid)
+    {
+        string[] names=GameDetectionRules.TrackNames(settings.AutoDetectGame,settings.TrackedApplications);
+        int[] ids=new int[3];
+        HashSet<int> used=new();
+        for(int i=0;i<names.Length;i++)
+        {
+            int pid=settings.AutoDetectGame&&i==0?automaticGamePid():FindPid(names[i],used);
+            if(pid>0&&used.Add(pid))ids[i]=pid;
+        }
+        return ids;
+    }
     public bool IsRunning => _process is { HasExited: false } && !_failed;
     public bool HasFailed => _failed || _process is { HasExited: true };
     public string LastError { get { lock (_log) return _lastError; } }
@@ -41,6 +54,7 @@ internal sealed class NativeReplayService
             if (_lastError.Length > 8192) _lastError = _lastError[^8192..];
         }
         Debug.WriteLine(message);
+        CaptureDiagnostics.Write("ESALT Core: "+message);
     }
     public async Task StartAsync(CaptureSettings settings,Func<int> automaticGamePid)
     {
@@ -72,6 +86,9 @@ internal sealed class NativeReplayService
         {
             psi.ArgumentList.Add("multi");
             psi.ArgumentList.Add(settings.GameAudioEnabled?"1":"0");
+            // Supply initial targets before video starts, not after READY.
+            foreach(int pid in settings.GameAudioEnabled?ResolvePids(settings,automaticGamePid):new int[3])
+                psi.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         _process=Process.Start(psi) ?? throw new InvalidOperationException("Démarrage ESALT Core impossible.");
         _process.ErrorDataReceived += (_,e) =>
@@ -115,20 +132,12 @@ internal sealed class NativeReplayService
     }
     private async Task TrackLoopAsync(CaptureSettings settings,Func<int> automaticGamePid,CancellationToken token)
     {
-        string[] names=GameDetectionRules.TrackNames(settings.AutoDetectGame,settings.TrackedApplications);
         string previous="";
         try
         {
             while(!token.IsCancellationRequested&&IsRunning)
             {
-                int[] ids=new int[3];
-                HashSet<int> used=new();
-                for(int i=0;i<names.Length;i++)
-                {
-                    int pid=settings.AutoDetectGame&&i==0?automaticGamePid():FindPid(names[i],used);
-                    if(pid>0&&used.Add(pid))ids[i]=pid;
-                }
-                string command="PIDS "+string.Join(" ",ids);
+                string command="PIDS "+PidString(ResolvePids(settings,automaticGamePid));
                 if(command!=previous)
                 {
                     await _commands.WaitAsync(token);
