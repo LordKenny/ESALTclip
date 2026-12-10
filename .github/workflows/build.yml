@@ -50,6 +50,7 @@ jobs:
           if (!(Test-Path "$env:RUNNER_TEMP/esalt-publish/ESALTClip.exe")) { throw 'Executable missing' }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/NativeCore" | Out-Null
           Copy-Item "$env:RUNNER_TEMP/esalt-native/Release/EsaltCore.dll","$env:RUNNER_TEMP/esalt-native/Release/EsaltCoreWorker.exe" "$env:RUNNER_TEMP/esalt-publish/NativeCore"
+          if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP/esalt-publish/Assets/easteregg.wav" -PathType Leaf)) { throw "Required audio asset missing from publish output" }
           $version | Set-Content "$env:RUNNER_TEMP/esalt-publish/ESALTClip.portable" -Encoding ascii
           @'
           ESALT Clip - Windows x64 portable
@@ -108,7 +109,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Draft release failed' }
 
   release-regression:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.10'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.11'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -125,7 +126,7 @@ jobs:
       - run: dotnet run --project Tests/AmdReplaySmoke/AmdReplaySmoke.csproj -c Release
 
   release-updater:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.10'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.11'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -160,8 +161,8 @@ jobs:
           path: ${{ runner.temp }}/esalt-update-test/*.zip
           if-no-files-found: error
 
-  publish-christmas-0610:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.10'
+  publish-christmas-0611:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/release-0.6.11'
     needs: [build, release-regression, release-updater]
     runs-on: windows-latest
     timeout-minutes: 10
@@ -179,12 +180,12 @@ jobs:
         with:
           name: ESALTClip-Setup-win-x64
           path: package
-      - name: Publish tested 0.6.10 packages
+      - name: Publish tested 0.6.11 packages
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
-          gh release create v0.6.10 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:GITHUB_SHA" --title "ESALT Clip 0.6.10 - Christmas Update" --notes-file RELEASE-0.6.10.md
+          gh release create v0.6.11 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:GITHUB_SHA" --title "ESALT Clip 0.6.11 - Christmas Update II" --notes-file RELEASE-0.6.11.md
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
