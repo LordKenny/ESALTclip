@@ -61,6 +61,7 @@ public partial class MainWindow : Window
 
         InitializeMotion();
         InitializeChristmasSnow();
+        InitializeHiddenAudio();
         InitializeUpdates();
         Closed += (_, _) => DisposeDiscordPresence();
         StateChanged += (_, _) => UpdateBackgroundMemoryState();

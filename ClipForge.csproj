@@ -18,6 +18,8 @@
     <Compile Remove="Tests\**\*.cs" />
     <Compile Remove="Editor\MontageWindow.cs" />
     <Resource Include="Assets\ESALT.ico" />
+    <None Update="Assets\easteregg.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets\easteregg.ogg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <PackageReference Include="NAudio" Version="3.3.0" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
