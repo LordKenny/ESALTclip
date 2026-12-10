@@ -1049,6 +1049,14 @@
                           <TextBlock Text="Logo ESALT, apparition progressive et fondu vers le tableau de bord au prochain lancement." Style="{StaticResource Description}" Margin="0,8,0,0"/>
                         </StackPanel>
                       </Border>
+                      <Border Background="#101B22" BorderBrush="#35554E" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,10,0,0">
+                        <StackPanel>
+                          <TextBlock Text="NOËL / WINTER EDITION" Style="{StaticResource Eyebrow}" Foreground="#A1E6D0" Margin="0,0,0,9"/>
+                          <CheckBox x:Name="ChristmasSnowCheckBox" Content="Activer les flocons de neige" FontWeight="SemiBold"/>
+                          <TextBlock Text="Une chute de neige discrète dans ESALT Clip. En pause lorsque tu changes de fenêtre, minimises l’application ou la masques. Ce choix est enregistré immédiatement, sans redémarrer le replay." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                          <TextBlock x:Name="ChristmasSnowStatus" Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        </StackPanel>
+                      </Border>
                       <TextBlock Text="Les animations respectent également les préférences d’accessibilité Windows. Enregistre les paramètres pour conserver tes choix." Style="{StaticResource Description}" FontSize="11" Margin="0,16,0,0"/>
                     </StackPanel>
                   </Border>
@@ -1149,6 +1157,9 @@
         </Grid>
       </Grid>
     </Grid>
+    <!-- In-window only; no input interception, overlay is below startup and update notice. -->
+    <local:ChristmasSnowLayer x:Name="ChristmasSnow" Grid.ColumnSpan="2" Panel.ZIndex="80"
+        IsHitTestVisible="False" Focusable="False" ClipToBounds="True" Visibility="Collapsed"/>
     <!-- In-window notification, never a native popup and never activates the window. -->
     <Border x:Name="UpdateNotice" Grid.ColumnSpan="2" Panel.ZIndex="90" Visibility="Collapsed"
             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"

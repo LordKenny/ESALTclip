@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         ];
 
         InitializeMotion();
+        InitializeChristmasSnow();
         InitializeUpdates();
         Closed += (_, _) => DisposeDiscordPresence();
         StateChanged += (_, _) => UpdateBackgroundMemoryState();
@@ -1038,6 +1039,7 @@ public partial class MainWindow : Window
             return;
         }
         _shutdownInProgress = true;
+        UpdateChristmasSnow();
         _replayMonitor.Stop();
         UpdateReplayControls();
 

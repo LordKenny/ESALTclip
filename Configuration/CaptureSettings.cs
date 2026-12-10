@@ -8,6 +8,7 @@ public sealed class CaptureSettings
     public bool AutoCheckUpdates { get; set; } = true;
     public bool MenuAnimationsEnabled { get; set; } = true;
     public bool StartupAnimationEnabled { get; set; } = true;
+    public bool ChristmasSnowEnabled { get; set; }
     public string CaptureSourceKey { get; set; } = "gpu";
     public bool VoiceEnabled { get; set; } = false;
     public string VoicePhrase { get; set; } = "Esalt clip that";
