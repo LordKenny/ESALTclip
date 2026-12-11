@@ -705,8 +705,22 @@
           <Border Grid.Row="2" Style="{StaticResource Card}">
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <TextBlock x:Name="DemoActionsHeading" Text="Actions détectées · analyse uniquement" FontWeight="SemiBold" Margin="0,0,0,10"/>
-              <ListView Grid.Row="1" x:Name="DemoActionsList" Background="Transparent" BorderThickness="0" Foreground="#E9EDF7" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+              <StackPanel Margin="0,0,0,10">
+                <TextBlock x:Name="DemoActionsHeading" Text="Actions détectées · analyse uniquement" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <WrapPanel>
+                  <ComboBox x:Name="DemoRenderResolution" Width="155" SelectedIndex="1" Margin="0,0,8,6">
+                    <ComboBoxItem Content="1280 × 720 (16:9)" Tag="1280x720"/>
+                    <ComboBoxItem Content="1920 × 1080 (16:9)" Tag="1920x1080"/>
+                    <ComboBoxItem Content="2560 × 1440 (16:9)" Tag="2560x1440"/>
+                  </ComboBox>
+                  <Button x:Name="DemoLaunchButton" Content="Lancer CS2 — démo" Style="{StaticResource PrimaryButton}" Click="DemoLaunchCs2_Click" IsEnabled="False" Margin="0,0,8,6"/>
+                  <Button x:Name="DemoCopySeekButton" Content="Copier la commande de navigation" Style="{StaticResource SecondaryButton}" Click="DemoCopySeek_Click" IsEnabled="False" Margin="0,0,8,6"/>
+                  <Button x:Name="DemoStopSessionButton" Content="Annuler la session" Style="{StaticResource SecondaryButton}" Click="DemoStopSession_Click" IsEnabled="False" Margin="0,0,8,6"/>
+                  <Button Content="Restaurer le profil CS2" Style="{StaticResource SecondaryButton}" Click="DemoRestoreProfile_Click" Margin="0,0,0,6"/>
+                </WrapPanel>
+                <TextBlock x:Name="DemoRenderStatus" Text="Aperçu de rendu hors ligne : -insecure, profil vidéo temporaire. Navigation assistée ; pas encore d’export automatique." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11"/>
+              </StackPanel>
+              <ListView Grid.Row="1" x:Name="DemoActionsList" SelectionChanged="DemoActionChanged" Background="Transparent" BorderThickness="0" Foreground="#E9EDF7" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                 <ListView.ItemTemplate>
                   <DataTemplate>
                     <Grid Margin="4,7">

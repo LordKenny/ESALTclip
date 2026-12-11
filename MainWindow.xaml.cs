@@ -127,6 +127,7 @@ public partial class MainWindow : Window
     {
         Loaded -= MainWindow_Loaded;
         ApplySettings();
+        TryRecoverDemoProfile();
         RefreshDashboard();
         _replayMonitor.Tick += ReplayMonitor_Tick;
         UpdateReplayControls();
@@ -1045,6 +1046,7 @@ public partial class MainWindow : Window
         _shutdownInProgress = true;
         _demoCancellation?.Cancel();
         _avatarCancellation?.Cancel();
+        _demoRenderCancellation?.Cancel();
         UpdateChristmasSnow();
         _replayMonitor.Stop();
         UpdateReplayControls();

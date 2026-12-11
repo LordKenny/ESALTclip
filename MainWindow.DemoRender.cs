@@ -1,0 +1,71 @@
+using System.Windows;
+using System.Windows.Controls;
+using ClipForge.Highlights;
+
+namespace ClipForge;
+
+public partial class MainWindow
+{
+    private CancellationTokenSource? _demoRenderCancellation;
+    private void TryRecoverDemoProfile()
+    {
+        if(!Cs2DemoSession.HasPending)return;
+        try
+        {
+            if(Cs2DemoSession.IsGameRunning())DemoRenderStatus.Text="Session CS2 précédente encore ouverte. Ferme le jeu puis restaure le profil.";
+            else{Cs2DemoSession.Restore();DemoRenderStatus.Text="Profil vidéo CS2 précédent restauré.";}
+        }
+        catch(Exception ex){DemoRenderStatus.Text="Restauration : "+ex.Message;}
+    }
+    private void UpdateDemoRenderControls()
+    {
+        if(DemoLaunchButton is null||DemoStopSessionButton is null||DemoCopySeekButton is null)return;
+        bool active=_demoRenderCancellation is not null;
+        DemoLaunchButton.IsEnabled=!active&&_demoCancellation is null&&_demoPath is not null;
+        DemoStopSessionButton.IsEnabled=active;
+        DemoCopySeekButton.IsEnabled=DemoActionsList?.SelectedItem is DemoAction;
+        DemoRenderResolution.IsEnabled=!active;
+    }
+    private void DemoActionChanged(object sender,SelectionChangedEventArgs e)=>UpdateDemoRenderControls();
+    private async void DemoLaunchCs2_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoRenderCancellation is not null||_demoPath is null)return;
+        if(_recording||_savingClip||_replayBusy||_busy||_audioTesting||_shutdownInProgress||_closeRequested)
+        {DemoRenderStatus.Text="Termine les opérations de capture avant de lancer CS2.";return;}
+        if(Cs2DemoSession.IsGameRunning()){DemoRenderStatus.Text="Ferme CS2 avant de lancer le profil Highlights.";return;}
+        if(DemoRenderResolution.SelectedItem is not ComboBoxItem item||item.Tag is not string resolution)return;
+        var dimensions=resolution.Split('x');if(dimensions.Length!=2||!int.TryParse(dimensions[0],out int width)||!int.TryParse(dimensions[1],out int height))return;
+        if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté pour éviter de vider ou mélanger son tampon pendant le changement de résolution. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
+        DemoImportButton.IsEnabled=false;UpdateDemoRenderControls();
+        try
+        {
+            if(_replay.IsRunning)await SetReplayEnabledAsync(false);
+            if(_replay.IsRunning)throw new InvalidOperationException("Impossible d'arrêter le replay actif.");
+            await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>DemoRenderStatus.Text=text,cts.Token);
+        }
+        catch(OperationCanceledException){DemoRenderStatus.Text="Session annulée. Si CS2 est ouvert, ferme-le puis restaure le profil.";}
+        catch(Exception ex){DemoRenderStatus.Text=ex.Message+(Cs2DemoSession.HasPending?" · Sauvegarde conservée ; utilise Restaurer le profil CS2.":"");}
+        finally{_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
+    }
+    private void DemoStopSession_Click(object sender,RoutedEventArgs e)=>_demoRenderCancellation?.Cancel();
+    private void DemoRestoreProfile_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoRenderCancellation is not null){DemoRenderStatus.Text="Annule la session active avant de restaurer.";return;}
+        TryRecoverDemoProfile();
+        if(!Cs2DemoSession.HasPending)DemoRenderStatus.Text="Aucun profil temporaire en attente de restauration.";
+    }
+    private void DemoCopySeek_Click(object sender,RoutedEventArgs e)
+    {
+        if(DemoActionsList.SelectedItem is not DemoAction action)return;
+        // CurrentTime is elapsed demo time; 64 ticks/s is an estimate,
+        // not an assertion that server tick equals demo playback tick.
+        int tick=(int)Math.Clamp(Math.Floor(Math.Max(0,action.StartSeconds-5)*64),0,int.MaxValue);
+        try
+        {
+            Clipboard.SetText($"demo_gototick {tick}; demo_timescale 1; spec_show_xray 0");
+            DemoRenderStatus.Text="Commande copiée (tick estimé). Colle-la dans la console CS2 après chargement de la démo ; sélectionne le joueur en spectateur et vérifie le placement.";
+        }
+        catch(Exception ex){DemoRenderStatus.Text=ex.Message;}
+    }
+}

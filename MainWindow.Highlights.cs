@@ -21,7 +21,7 @@ public partial class MainWindow
 
     private async void DemoImport_Click(object sender,RoutedEventArgs e)
     {
-        if(_demoCancellation is not null)return;
+        if(_demoCancellation is not null||_demoRenderCancellation is not null)return;
         var dialog=new Microsoft.Win32.OpenFileDialog { Filter="Démos CS2 (*.dem)|*.dem",CheckFileExists=true };
         if(dialog.ShowDialog(this)!=true)return;
         _avatarCancellation?.Cancel();
@@ -31,6 +31,7 @@ public partial class MainWindow
         DemoAvatarStatus.Text="";
         DemoPlayerCombo.ItemsSource=null;DemoActionsList.ItemsSource=null;
         DemoPlayerCombo.IsEnabled=false;DemoExportPlanButton.IsEnabled=false;
+        UpdateDemoRenderControls();
         DemoImportButton.IsEnabled=false;DemoCancelButton.IsEnabled=true;
         DemoStatusText.Text="Analyse locale en cours…";
         DemoActionsHeading.Text="Actions détectées · analyse uniquement";
@@ -74,6 +75,7 @@ public partial class MainWindow
         {
             _demoCancellation=null;cancellation.Dispose();
             DemoImportButton.IsEnabled=true;DemoCancelButton.IsEnabled=false;
+            UpdateDemoRenderControls();
         }
     }
 
@@ -89,6 +91,8 @@ public partial class MainWindow
         DemoActionsList.ItemsSource=actions;
         DemoActionsHeading.Text=$"{actions.Length} actions · analyse uniquement (rendu vidéo à venir)";
         DemoExportPlanButton.IsEnabled=actions.Length>0;
+        DemoActionsList.SelectedIndex=actions.Length>0?0:-1;
+        UpdateDemoRenderControls();
     }
 
     private void DemoAvatarsChanged(object sender,RoutedEventArgs e)=>RefreshDemoAvatars();
