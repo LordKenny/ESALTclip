@@ -36,6 +36,25 @@ int main() {
         rebuilt.insert(rebuilt.end(),a,a+n); rebuilt.insert(rebuilt.end(),b,b+m); return true;
     }));
     CHECK(rebuilt==read(w) && index==4);
+    auto snapshot=w.snapshot();
+    CHECK(snapshot&&read(*snapshot)==rebuilt);
+    CHECK(snapshot->stats().capacity==9&&snapshot->stats().first==1&&snapshot->stats().last==3);
+    std::vector<uint8_t> copiedPackets;
+    uint64_t copiedIndex=1;
+    CHECK(snapshot->packets([&](const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint64_t frame,bool idr){
+        if(frame!=copiedIndex++||!idr||n+m!=3)return false;
+        copiedPackets.insert(copiedPackets.end(),a,a+n);copiedPackets.insert(copiedPackets.end(),b,b+m);return true;
+    }));
+    CHECK(copiedPackets==rebuilt&&copiedIndex==4);
+    CHECK(w.push(b,3,4,true));
+    CHECK(read(*snapshot)==rebuilt&&read(w)!=rebuilt);
+    ReplayRing empty(10,4);CHECK(!empty.snapshot());
+    auto multi=r.snapshot();CHECK(multi&&read(*multi)==read(r));
+    uint64_t expectedFrame=4;
+    CHECK(multi->packets([&](const uint8_t*,uint32_t n,const uint8_t*,uint32_t m,uint64_t frame,bool idr){
+        return frame==expectedFrame++&&n+m==2&&idr==(frame%2==0);
+    }));
+    CHECK(expectedFrame==8);
     // ABI integration without any graphics device.
     void* handle=nullptr;
     CHECK(esalt_replay_create(60,2,12,&handle)==0 && handle);
@@ -48,6 +67,10 @@ int main() {
         auto& dst=*static_cast<std::vector<uint8_t>*>(user); dst.insert(dst.end(),p,p+n);return 0;
     };
     CHECK(esalt_replay_write(handle,sink,&v)==0 && v==(std::vector<uint8_t>{4,5,6}));
+    void* cloned=nullptr;
+    CHECK(esalt_replay_snapshot(handle,&cloned)==0&&cloned);
     esalt_replay_destroy(handle);
+    v.clear();CHECK(esalt_replay_write(cloned,sink,&v)==0&&v==(std::vector<uint8_t>{4,5,6}));
+    esalt_replay_destroy(cloned);
     std::puts("Replay tests passed");
 }

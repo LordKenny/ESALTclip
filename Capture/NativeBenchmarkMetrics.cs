@@ -29,7 +29,8 @@ internal sealed record NativeProcessSample(long Timestamp,int Pid,long CpuTicks,
 internal sealed record NativeBenchmarkInterval(double Seconds,double CpuPercent,double? EncodedFps,double? EncodeMs,
     double? MaxEncodeMs,ulong? LateFrames,ulong? Rejected,ulong? Recoveries,ulong? DesktopUpdates,
     double RamMiB,double PrivateMiB,double? RingMiB,double? RingSeconds,
-    double? GpuEnginePercent=null,double? GpuEncodePercent=null)
+    double? GpuEnginePercent=null,double? GpuEncodePercent=null,
+    double? TelemetrySeconds=null,ulong? EncodedFrames=null,ulong? EncodeTotalUs=null)
 {
     internal static NativeBenchmarkInterval Between(NativeProcessSample first,NativeProcessSample last,int logicalProcessors)
     {
@@ -41,12 +42,13 @@ internal sealed record NativeBenchmarkInterval(double Seconds,double CpuPercent,
         bool valid=a is not null&&b is not null&&b.Timestamp>a.Timestamp&&b.Encoded>=a.Encoded&&
             b.EncodeUs>=a.EncodeUs&&b.LateFrames>=a.LateFrames&&b.Rejected>=a.Rejected&&
             b.Recoveries>=a.Recoveries&&b.Updates>=a.Updates;
-        double? fps=null,ms=null,max=null;
-        ulong? late=null,rejected=null,recoveries=null,updates=null;
+        double? fps=null,ms=null,max=null,telemetrySeconds=null;
+        ulong? late=null,rejected=null,recoveries=null,updates=null,encodedFrames=null,totalUs=null;
         if(valid)
         {
             double elapsed=Stopwatch.GetElapsedTime(a!.Timestamp,b!.Timestamp).TotalSeconds;
             ulong count=b.Encoded-a.Encoded;
+            telemetrySeconds=elapsed;encodedFrames=count;totalUs=b.EncodeUs-a.EncodeUs;
             fps=count/elapsed;
             ms=count==0?null:(b.EncodeUs-a.EncodeUs)/1000.0/count;
             max=count==0?null:b.MaxEncodeUs/1000.0;
@@ -54,6 +56,7 @@ internal sealed record NativeBenchmarkInterval(double Seconds,double CpuPercent,
             recoveries=b.Recoveries-a.Recoveries;updates=b.Updates-a.Updates;
         }
         return new(seconds,cpu,fps,ms,max,late,rejected,recoveries,updates,last.WorkingSet/1048576.0,
-            last.PrivateBytes/1048576.0,b?.RingBytes/1048576.0,b?.RingFrames/60.0);
+            last.PrivateBytes/1048576.0,b?.RingBytes/1048576.0,b?.RingFrames/60.0,
+            TelemetrySeconds:telemetrySeconds,EncodedFrames:encodedFrames,EncodeTotalUs:totalUs);
     }
 }

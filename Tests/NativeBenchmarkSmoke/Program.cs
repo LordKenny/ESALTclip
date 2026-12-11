@@ -15,6 +15,7 @@ var interval=NativeBenchmarkInterval.Between(first,last,4);
 Assert(Math.Abs(interval.CpuPercent-25)<0.001,"normalized CPU");
 Assert(interval.EncodedFps==60&&interval.EncodeMs==2&&interval.MaxEncodeMs==6,"native rates");
 Assert(interval.LateFrames==3&&interval.Rejected==0&&interval.RamMiB==2,"deltas");
+Assert(interval.TelemetrySeconds==1&&interval.EncodedFrames==60&&interval.EncodeTotalUs==120000,"weighted aggregation inputs");
 Assert(NativeBenchmarkInterval.Between(first,last with {Metrics=a},4).EncodedFps is null,"no new sample");
 Assert(NativeBenchmarkInterval.Between(first,last with {Metrics=b with {Encoded=1}},4).EncodedFps is null,"counter reset");
 Assert(NativeBenchmarkInterval.Between(first,last with {Metrics=null},4).EncodedFps is null,"missing metrics");

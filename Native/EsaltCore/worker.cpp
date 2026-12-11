@@ -179,14 +179,6 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
     }
     return S_OK;
 }
-struct CopyContext {void* ring;std::vector<uint8_t> scratch;};
-int32_t clonePacket(const uint8_t* a,uint32_t n,const uint8_t* b,uint32_t m,uint64_t frame,uint32_t idr,void* user){
-    auto& c=*static_cast<CopyContext*>(user);
-    try {
-        if(m){c.scratch.assign(a,a+n);c.scratch.insert(c.scratch.end(),b,b+m);a=c.scratch.data();}
-        return esalt_replay_push(c.ring,a,n+m,frame,idr)==S_OK?0:-1;
-    } catch(...) {return -1;}
-}
 HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
     RingPtr copy(nullptr,esalt_replay_destroy);
     std::unique_ptr<AudioRing> system,mic;
@@ -196,15 +188,17 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
         std::lock_guard<std::mutex> lock(s.videoMutex);
         if(s.recovering||!s.ring)return HRESULT_FROM_WIN32(ERROR_RETRY);
         width=s.width;height=s.height;audioOffset=s.audioOffset;
-        EsaltReplayStats stats{};auto hr=esalt_replay_stats(s.ring.get(),&stats);
-        if(FAILED(hr)||!stats.frames)return E_FAIL;
-        void* r{};if(FAILED(hr=esalt_replay_create(fps,cfg.seconds,stats.bytes,&r)))return hr;
-        copy.reset(r);CopyContext c{r,{}};
-        if(esalt_replay_packets(s.ring.get(),clonePacket,&c)!=S_OK)return E_FAIL;
-        if(s.system)system=std::make_unique<AudioRing>(s.system->capture.snapshot());
-        if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
-        if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
+        void* r{};
+        auto hr=esalt_replay_snapshot(s.ring.get(),&r);
+        if(hr!=S_OK)return FAILED(hr)?hr:E_FAIL;
+        copy.reset(r);
     }
+    // Audio clocks remain in the continuous epoch even if DXGI recovers.
+    // Snapshot audio after releasing the video lock; each audio ring has
+    // its own mutex and retains five additional seconds of history.
+    if(s.system)system=std::make_unique<AudioRing>(s.system->capture.snapshot());
+    if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
+    if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
     EsaltReplayStats clip{};esalt_replay_stats(copy.get(),&clip);
     auto first=audioOffset+clip.first_frame*48000/fps;
     auto frames=uint32_t(std::min<uint64_t>(48000,clip.frames*48000/fps));

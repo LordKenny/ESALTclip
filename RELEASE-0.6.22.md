@@ -12,3 +12,6 @@
 
 Pas de mesure des FPS du jeu ni de l'utilisation totale du GPU. Les résultats matériels restent à valider sur une vraie session NVIDIA.
 - CI : cache NuGet/Go et suppression des exécutions redondantes sur les branches release ; les tests bloquants sont conservés.
+
+- Optimisation du snapshot vidéo compressé : copie compacte par blocs et réduction du temps passé sous le verrou vidéo pendant l'export.
+- Moyennes pondérées et métadonnées du profil de capture dans les rapports JSON.

@@ -52,6 +52,22 @@ public:
         return {gops_.front().first,last_,last_-gops_.front().first+1,discarded_,
             used_,capacity_,static_cast<uint32_t>(gops_.size())};
     }
+    // Immutable export snapshot: copy compressed payload in at most two
+    // spans, then rebase GOP offsets. No packet-by-packet reinsertions.
+    std::unique_ptr<ReplayRing> snapshot() const {
+        if(gops_.empty()||!used_)return {};
+        auto copy=std::make_unique<ReplayRing>(used_,duration_);
+        uint32_t first=std::min(used_,capacity_-gops_.front().offset);
+        std::memcpy(copy->storage_.get(),storage_.get()+gops_.front().offset,first);
+        if(first<used_)std::memcpy(copy->storage_.get()+first,storage_.get(),used_-first);
+        copy->gops_=gops_;
+        uint32_t offset=0;
+        for(auto& g:copy->gops_){g.offset=offset;offset+=g.bytes;}
+        copy->used_=used_;
+        copy->tail_=0; // the compact snapshot is initially full
+        copy->last_=last_;copy->seen_=seen_;copy->discarded_=discarded_;
+        return copy;
+    }
     template<class Sink> bool packets(Sink sink) const {
         if(gops_.empty()) return false;
         for(const auto& g:gops_) {

@@ -23,6 +23,17 @@ int32_t esalt_replay_stats(void* handle,EsaltReplayStats* stats) {
     *stats={s.first,s.last,s.frames,s.discarded,s.bytes,s.capacity,s.gops};
     return S_OK;
 }
+int32_t esalt_replay_snapshot(void* handle,void** snapshot) {
+    if(!handle||!snapshot)return E_POINTER;
+    *snapshot=nullptr;
+    try {
+        auto copy=static_cast<ReplayRing*>(handle)->snapshot();
+        if(!copy)return S_FALSE;
+        *snapshot=copy.release();return S_OK;
+    }
+    catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    catch(...){return E_FAIL;}
+}
 int32_t esalt_replay_write(void* handle,EsaltReplayWriteCallback callback,void* user) {
     if(!handle || !callback) return E_INVALIDARG;
     auto* ring=static_cast<ReplayRing*>(handle);
