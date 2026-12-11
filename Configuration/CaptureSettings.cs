@@ -21,6 +21,8 @@ public sealed class CaptureSettings
     public int ReplaySeconds { get; set; } = 60;
     public bool AutoStartReplay { get; set; } = true;
     public bool ExperimentalNativeReplay { get; set; }
+    public string NativeBufferMode { get; set; } = "auto";
+    public int NativeBufferLimitMiB { get; set; } = 512;
     public string Hotkey { get; set; } = "F8";
 
     public bool OverlayEnabled { get; set; } = true;
@@ -97,6 +99,8 @@ public static class SettingsService
                 if (settings.OverlayCorner is not ("top-left" or "top-right" or "bottom-left" or "bottom-right"))
                     settings.OverlayCorner = "top-right";
                 settings.ReplaySeconds = Math.Clamp(settings.ReplaySeconds, 5, 600);
+                if(settings.NativeBufferMode is not ("auto" or "economy" or "custom"))settings.NativeBufferMode="auto";
+                settings.NativeBufferLimitMiB=Math.Clamp(settings.NativeBufferLimitMiB,128,2048);
                 settings.Quality = Math.Clamp(settings.Quality, 15, 35);
                 if (settings.Resolution is not ("native" or "720" or "1080" or "1440"))
                     settings.Resolution = "native";

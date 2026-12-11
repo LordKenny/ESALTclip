@@ -55,6 +55,38 @@ int main() {
         return frame==expectedFrame++&&n+m==2&&idr==(frame%2==0);
     }));
     CHECK(expectedFrame==8);
+    // Growth from a wrapped ring preserves the exact packet stream.
+    ReplayRing adaptive(10,100,30);
+    CHECK(adaptive.push(a,3,0,true));
+    CHECK(adaptive.push(b,3,1,false));
+    CHECK(adaptive.push(c,3,2,true));
+    CHECK(adaptive.push(a,3,3,false));
+    CHECK(adaptive.stats().capacity>10&&adaptive.stats().frames==4);
+    CHECK(read(adaptive)==(std::vector<uint8_t>{1,2,3,4,5,6,7,8,9,1,2,3}));
+    CHECK(adaptive.push(b,3,4,true));
+    CHECK(adaptive.push(c,3,5,false));
+    CHECK(adaptive.stats().frames==6);
+    auto grown=adaptive.snapshot();CHECK(grown&&read(*grown)==read(adaptive));
+    ReplayRing bounded(6,100,9);
+    CHECK(bounded.push(a,3,0,true)&&bounded.push(b,3,1,false)&&bounded.push(c,3,2,true));
+    CHECK(bounded.stats().capacity==9);
+    CHECK(bounded.push(a,3,3,false)&&bounded.stats().capacity==9&&bounded.stats().first==2);
+    ReplayRing timed(15,4,30);
+    for(uint64_t i=0;i<20;i++)CHECK(timed.push(a,3,i,i%2==0));
+    CHECK(timed.stats().capacity==15&&timed.stats().frames==4);
+    ReplayRing wrappedGrowth(10,100,30);
+    CHECK(wrappedGrowth.push(a,3,0,true)&&wrappedGrowth.push(b,3,1,true)&&wrappedGrowth.push(c,3,2,true));
+    // A separate short-duration ring exercises growth after the physical wrap.
+    ReplayRing wrap(10,3,30);
+    for(uint64_t i=0;i<6;i++)CHECK(wrap.push(a,3,i,true));
+    uint8_t larger[]={10,11,12,13,14,15};
+    CHECK(wrap.push(larger,6,6,true));
+    CHECK(wrap.stats().capacity>10);
+    CHECK(read(wrap)==(std::vector<uint8_t>{1,2,3,1,2,3,10,11,12,13,14,15}));
+    void* adaptiveHandle=nullptr;
+    CHECK(esalt_replay_create_adaptive(144,300,6,12,&adaptiveHandle)==0&&adaptiveHandle);
+    esalt_replay_destroy(adaptiveHandle);
+    CHECK(esalt_replay_create_adaptive(60,300,12,6,&adaptiveHandle)<0&&!adaptiveHandle);
     // ABI integration without any graphics device.
     void* handle=nullptr;
     CHECK(esalt_replay_create(60,2,12,&handle)==0 && handle);

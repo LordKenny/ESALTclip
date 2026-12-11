@@ -568,6 +568,9 @@ public partial class MainWindow : Window
         HotkeyTextBox.Text = _settings.Hotkey;
         AutoStartReplayCheckBox.IsChecked = _settings.AutoStartReplay;
         NativeReplayCheckBox.IsChecked = _settings.ExperimentalNativeReplay;
+        foreach(ComboBoxItem item in NativeBufferModeCombo.Items)
+            if(item.Tag?.ToString()==_settings.NativeBufferMode)NativeBufferModeCombo.SelectedItem=item;
+        NativeBufferLimitText.Text=_settings.NativeBufferLimitMiB.ToString();
 
         // Capture resolves its own source. Populate expensive configuration lists
         // only if the settings page is opened; a replay does not need these controls.
@@ -677,6 +680,8 @@ public partial class MainWindow : Window
         _settings.Hotkey = hotkey;
         _settings.AutoStartReplay = AutoStartReplayCheckBox.IsChecked == true;
         _settings.ExperimentalNativeReplay = NativeReplayCheckBox.IsChecked == true;
+        _settings.NativeBufferMode=(NativeBufferModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString()??"auto";
+        _settings.NativeBufferLimitMiB=int.TryParse(NativeBufferLimitText.Text,out int bufferLimit)?Math.Clamp(bufferLimit,128,2048):512;
 
         _settings.MicrophoneEnabled =
             MicrophoneEnabledCheckBox.IsChecked == true;

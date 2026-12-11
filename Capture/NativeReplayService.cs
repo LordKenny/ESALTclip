@@ -42,7 +42,7 @@ internal sealed class NativeReplayService
     {
         if (!t.Gpu || t.Key != "gpu") return "Source DXGI requise";
         if (s.Encoder is not ("auto" or "nvenc")) return "Encodeur NVIDIA requis";
-        if (s.FPS != 60 || s.ReplaySeconds is < 5 or > 60) return "Profil natif : 60 FPS et 5–60 s";
+        if (s.FPS is not (30 or 60 or 120 or 144) || s.ReplaySeconds is < 5 or > 300) return "Profil natif : 30/60/120/144 FPS et 5–300 s";
         if (s.SeparateApplicationAudio && !OperatingSystem.IsWindowsVersionAtLeast(10,0,20348)) return "Multipiste : Windows build 20348 ou plus récent requis";
         return null;
     }
@@ -90,11 +90,19 @@ internal sealed class NativeReplayService
             foreach(int pid in settings.GameAudioEnabled?ResolvePids(settings,automaticGamePid):new int[3])
                 psi.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+        int limit=settings.NativeBufferMode switch
+        {
+            "economy"=>128,
+            "custom"=>Math.Clamp(settings.NativeBufferLimitMiB,128,2048),
+            _=>0
+        };
+        foreach(string arg in new[]{"profile",settings.FPS.ToString(System.Globalization.CultureInfo.InvariantCulture),"128",
+            limit.ToString(System.Globalization.CultureInfo.InvariantCulture)})psi.ArgumentList.Add(arg);
         _process=Process.Start(psi) ?? throw new InvalidOperationException("Démarrage ESALT Core impossible.");
         _process.ErrorDataReceived += (_,e) =>
         {
             if (e.Data is not { } line) return;
-            if(line.StartsWith("BENCH1 ",StringComparison.Ordinal))
+            if(line.StartsWith("BENCH1 ",StringComparison.Ordinal)||line.StartsWith("BENCH2 ",StringComparison.Ordinal))
             {
                 if(NativeBenchmarkMetrics.TryParse(line,out var metrics))
                     Volatile.Write(ref _benchmarkMetrics,metrics);

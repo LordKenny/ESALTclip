@@ -21,4 +21,9 @@ Assert(NativeBenchmarkInterval.Between(first,last with {Metrics=b with {Encoded=
 Assert(NativeBenchmarkInterval.Between(first,last with {Metrics=null},4).EncodedFps is null,"missing metrics");
 try{NativeBenchmarkInterval.Between(first,last with {Pid=18},4);throw new Exception("worker change accepted");}
 catch(InvalidOperationException){}
+Assert(NativeBenchmarkMetrics.TryParse("BENCH2 120 240000 6000 0 0 0 60 240 2048 268435456 1920 1080 120 512",out var high),"v2 protocol");
+Assert(high!.TargetFps==120&&high.RingLimitMiB==512,"v2 fields");
+var highInterval=NativeBenchmarkInterval.Between(first,last with {Metrics=high with {Timestamp=t+Stopwatch.Frequency}},4);
+Assert(highInterval.RingSeconds==2&&highInterval.RingCapacityMiB==256&&highInterval.RingLimitMiB==512,"adaptive duration and capacity");
+Assert(!NativeBenchmarkMetrics.TryParse("BENCH2 120 240000 6000 0 0 0 60 240 2048 268435456 1920 1080 0 512",out _),"invalid fps");
 Console.WriteLine("Native benchmark smoke PASS");

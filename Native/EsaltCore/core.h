@@ -29,6 +29,7 @@ struct EsaltReplayStats {
 };
 typedef int32_t (*EsaltReplayWriteCallback)(const uint8_t*,uint32_t,void*);
 ESALT_API int32_t esalt_replay_create(uint32_t fps,uint32_t seconds,uint32_t capacity,void** handle);
+ESALT_API int32_t esalt_replay_create_adaptive(uint32_t fps,uint32_t seconds,uint32_t initial,uint32_t limit,void** handle);
 ESALT_API void esalt_replay_destroy(void* handle);
 ESALT_API int32_t esalt_replay_push(void* handle,const uint8_t* data,uint32_t size,uint64_t frame,uint32_t idr);
 ESALT_API int32_t esalt_replay_stats(void* handle,EsaltReplayStats* stats);

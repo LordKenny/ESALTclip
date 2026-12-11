@@ -925,7 +925,16 @@
                       <TextBlock Text="Règle la durée, le raccourci et le démarrage automatique." Style="{StaticResource Description}" Margin="0,6,0,14" TextWrapping="Wrap"/>
                       <CheckBox x:Name="AutoStartReplayCheckBox" Content="Activer le replay au lancement d’ESALT Clip" IsChecked="True" Foreground="#E9EDF7" Margin="0,0,0,15"/>
                       <CheckBox x:Name="NativeReplayCheckBox" Content="Utiliser ESALT Core (NVIDIA, sans secours FFmpeg)" Foreground="#E9EDF7" Margin="0,0,0,6"/>
-                      <TextBlock Text="DXGI, 60 FPS, 5–60 s, sans curseur. Si ESALT Core échoue, le replay reste arrêté et indique la cause. Décoche cette option pour choisir FFmpeg. Le multipiste utilise encore FFmpeg uniquement à l’export audio." Style="{StaticResource Description}" Margin="0,0,0,15" TextWrapping="Wrap"/>
+                      <TextBlock Text="DXGI, 30/60/120/144 FPS, 5–300 s, sans curseur. Si ESALT Core échoue, le replay reste arrêté et indique la cause. Décoche cette option pour choisir FFmpeg. Le multipiste utilise encore FFmpeg uniquement à l’export audio." Style="{StaticResource Description}" Margin="0,0,0,15" TextWrapping="Wrap"/>
+                      <TextBlock Text="Mémoire du tampon ESALT Core"/>
+                      <ComboBox x:Name="NativeBufferModeCombo" Height="36" SelectedIndex="0" Margin="0,6,0,8">
+                        <ComboBoxItem Content="Automatique (recommandé)" Tag="auto"/>
+                        <ComboBoxItem Content="Économie de RAM (128 Mio)" Tag="economy"/>
+                        <ComboBoxItem Content="Personnalisé" Tag="custom"/>
+                      </ComboBox>
+                      <TextBlock Text="Limite personnalisée du tampon vidéo (128–2048 Mio)"/>
+                      <TextBox x:Name="NativeBufferLimitText" Text="512" Height="36" Margin="0,6,0,8"/>
+                      <TextBlock Text="Le tampon grandit uniquement si nécessaire, jusqu’à sa limite. En automatique, celle-ci dépend de la mémoire disponible au démarrage (maximum 2048 Mio). L’audio, le moteur et les copies d’export utilisent de la mémoire supplémentaire. Un clip peut être plus court si la limite est atteinte." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,15"/>
                       <TextBlock Text="Durée du clip (secondes)"/>
                       <TextBox x:Name="ReplayDurationTextBox" Text="60" Height="36" Margin="0,6,0,15"/>
                       <TextBlock Text="Raccourci clavier global"/>

@@ -102,7 +102,8 @@ public partial class MainWindow
             Fps=profile?.FPS,Quality=profile?.Quality,ReplaySeconds=profile?.ReplaySeconds,
             MultiTrack=profile?.SeparateApplicationAudio,
             Width=first.Metrics?.Width,Height=first.Metrics?.Height,
-            RingCapacityBytes=first.Metrics?.RingCapacity
+            RingCapacityBytes=first.Metrics?.RingCapacity,BufferMode=profile?.NativeBufferMode,
+            BufferLimitMiB=first.Metrics?.RingLimitMiB
         };
         var intervals=new List<NativeBenchmarkInterval>();
         var timer=Stopwatch.StartNew();
@@ -161,8 +162,8 @@ public partial class MainWindow
         };
         File.WriteAllText(stem+".json",JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}),Encoding.UTF8);
         File.WriteAllText(stem+".txt",_benchmarkReport,Encoding.UTF8);
-        File.WriteAllLines(stem+".csv",new[]{"seconds,cpu_percent,encoded_fps,encode_ms,last_interval_max_ms,late_frames,rejected_frames,recoveries,desktop_updates,ram_mib,private_mib,ring_mib,ring_seconds,gpu_engine_percent,gpu_video_encode_percent,telemetry_seconds,encoded_frames,encode_total_us"}
-            .Concat(intervals.Select(x=>string.Join(",",new object?[]{x.Seconds,x.CpuPercent,x.EncodedFps,x.EncodeMs,x.MaxEncodeMs,x.LateFrames,x.Rejected,x.Recoveries,x.DesktopUpdates,x.RamMiB,x.PrivateMiB,x.RingMiB,x.RingSeconds,x.GpuEnginePercent,x.GpuEncodePercent,x.TelemetrySeconds,x.EncodedFrames,x.EncodeTotalUs}
+        File.WriteAllLines(stem+".csv",new[]{"seconds,cpu_percent,encoded_fps,encode_ms,last_interval_max_ms,late_frames,rejected_frames,recoveries,desktop_updates,ram_mib,private_mib,ring_mib,ring_seconds,gpu_engine_percent,gpu_video_encode_percent,telemetry_seconds,encoded_frames,encode_total_us,ring_capacity_mib,ring_limit_mib"}
+            .Concat(intervals.Select(x=>string.Join(",",new object?[]{x.Seconds,x.CpuPercent,x.EncodedFps,x.EncodeMs,x.MaxEncodeMs,x.LateFrames,x.Rejected,x.Recoveries,x.DesktopUpdates,x.RamMiB,x.PrivateMiB,x.RingMiB,x.RingSeconds,x.GpuEnginePercent,x.GpuEncodePercent,x.TelemetrySeconds,x.EncodedFrames,x.EncodeTotalUs,x.RingCapacityMiB,x.RingLimitMiB}
                 .Select(v=>Convert.ToString(v,CultureInfo.InvariantCulture)??"")))));
         BenchmarkProgress.Value=100;
         BenchmarkStatus.Text="Benchmark terminé · rapports TXT, JSON et CSV enregistrés.";
@@ -206,6 +207,7 @@ public partial class MainWindow
             $"Récupérations DXGI    {Count(x=>x.Recoveries)}",
             $"Mises à jour bureau   {Count(x=>x.DesktopUpdates)}",
             $"Tampon maximum        {Number(Maximum(x=>x.RingMiB),"Mio")} / {Number(Maximum(x=>x.RingSeconds),"s")}",
+            $"Capacité tampon pic   {Number(Maximum(x=>x.RingCapacityMiB),"Mio")} / limite {Number(Maximum(x=>x.RingLimitMiB),"Mio")}",
             $"Télémétrie disponible {coverage}/{values.Count} intervalles ({nativeSeconds:0.0} s)",
             $"GPU moteur moyen/pic  {Number(Average(x=>x.GpuEnginePercent),"%")} / {Number(Maximum(x=>x.GpuEnginePercent),"%")}",
             $"GPU encodage moy/pic  {Number(Average(x=>x.GpuEncodePercent),"%")} / {Number(Maximum(x=>x.GpuEncodePercent),"%")}",

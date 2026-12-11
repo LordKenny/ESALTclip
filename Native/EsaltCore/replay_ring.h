@@ -4,13 +4,14 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <vector>
 class ReplayRing {
     struct Gop { uint64_t first, frames; uint32_t offset, bytes; std::vector<uint32_t> sizes; };
     std::unique_ptr<uint8_t[]> storage_;
     std::deque<Gop> gops_;
-    uint32_t capacity_, used_{}, tail_{};
+    uint32_t capacity_, limit_, used_{}, tail_{};
     uint64_t duration_, last_{}, discarded_{};
     bool seen_{};
     void evict() noexcept {
@@ -19,19 +20,44 @@ class ReplayRing {
         gops_.pop_front();
     }
     void clear() noexcept { while(!gops_.empty()) evict(); tail_=0; }
+    // Preserve all retained GOPs while increasing the backing storage.
+    // On allocation failure, keep the old buffer and resume bounded eviction.
+    void grow(uint32_t extra) noexcept {
+        uint64_t need=uint64_t(used_)+extra;
+        if(need<=capacity_||capacity_>=limit_)return;
+        uint64_t desired=std::max(need,uint64_t(capacity_)+capacity_/2+1);
+        auto next=uint32_t(std::min<uint64_t>(limit_,desired));
+        if(next<need)return;
+        auto replacement=std::unique_ptr<uint8_t[]>(new(std::nothrow) uint8_t[next]);
+        if(!replacement){limit_=capacity_;return;}
+        if(used_){
+            auto first=std::min(used_,capacity_-gops_.front().offset);
+            std::memcpy(replacement.get(),storage_.get()+gops_.front().offset,first);
+            if(first<used_)std::memcpy(replacement.get()+first,storage_.get(),used_-first);
+        }
+        uint32_t offset=0;
+        for(auto& g:gops_){g.offset=offset;offset+=g.bytes;}
+        storage_=std::move(replacement);capacity_=next;tail_=used_;
+    }
 public:
     struct Stats { uint64_t first,last,frames,discarded; uint32_t bytes,capacity,gops; };
-    ReplayRing(uint32_t capacity,uint64_t duration):
-        storage_(new uint8_t[capacity]),capacity_(capacity),duration_(duration) {
-        if(!capacity || !duration) throw std::invalid_argument("replay size");
+    ReplayRing(uint32_t capacity,uint64_t duration,uint32_t limit=0):
+        storage_(new uint8_t[capacity]),capacity_(capacity),limit_(limit?limit:capacity),duration_(duration) {
+        if(!capacity || !duration || limit_<capacity) throw std::invalid_argument("replay size");
     }
     // False means dropped; next IDR can restart the ring.
     bool push(const uint8_t* data,uint32_t n,uint64_t frame,bool idr) {
         if(!data || !n) return false;
         if(seen_ && (last_==UINT64_MAX || frame!=last_+1)) clear();
         seen_=true; last_=frame;
-        if(n>capacity_) { clear(); ++discarded_; return false; }
         if(!idr && gops_.empty()) { ++discarded_; return false; }
+        // Expire old GOPs before considering growth. A full buffer that
+        // already spans the requested duration should not grow needlessly.
+        uint64_t cutoff=frame>=duration_-1 ? frame-(duration_-1) : 0;
+        while(gops_.size()>1 && gops_[1].first<=cutoff) evict();
+        if(idr && frame<=cutoff)clear();
+        grow(n);
+        if(n>capacity_) { clear(); ++discarded_; return false; }
         if(idr) gops_.push_back({frame,0,tail_,0});
         // Only discard complete GOPs; never keep an undecodable suffix.
         while(n>capacity_-used_ && gops_.size()>1) evict();
@@ -43,7 +69,6 @@ public:
         tail_=static_cast<uint32_t>((uint64_t(tail_)+n)%capacity_);
         used_+=n; gops_.back().bytes+=n; ++gops_.back().frames;
         // Keep the IDR immediately preceding the requested duration, when available.
-        uint64_t cutoff=frame>=duration_-1 ? frame-(duration_-1) : 0;
         while(gops_.size()>1 && gops_[1].first<=cutoff) evict();
         return true;
     }

@@ -10,6 +10,14 @@ int32_t esalt_replay_create(uint32_t fps,uint32_t seconds,uint32_t capacity,void
     catch(const std::bad_alloc&) { return E_OUTOFMEMORY; }
     catch(...) { return E_FAIL; }
 }
+int32_t esalt_replay_create_adaptive(uint32_t fps,uint32_t seconds,uint32_t initial,uint32_t limit,void** handle) {
+    if(!handle)return E_POINTER;
+    *handle=nullptr;
+    if(!fps||fps>144||!seconds||seconds>600||!initial||limit<initial||limit>2048u*1024u*1024u)return E_INVALIDARG;
+    try{*handle=new ReplayRing(initial,uint64_t(fps)*seconds,limit);return S_OK;}
+    catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    catch(...){return E_FAIL;}
+}
 void esalt_replay_destroy(void* handle) { delete static_cast<ReplayRing*>(handle); }
 int32_t esalt_replay_push(void* handle,const uint8_t* data,uint32_t size,uint64_t frame,uint32_t idr) {
     if(!handle || !data || !size || idr>1) return E_INVALIDARG;

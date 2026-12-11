@@ -2,6 +2,7 @@
 #include "recovery_policy.h"
 #include "audio_capture.h"
 #include "mp4_writer.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -16,9 +17,9 @@
 #include <array>
 #include <sstream>
 namespace {
-constexpr uint32_t fps=60,capacity=128u*1024u*1024u;
+constexpr uint32_t MiB=1024u*1024u;
 using RingPtr=std::unique_ptr<void,decltype(&esalt_replay_destroy)>;
-struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};std::array<uint32_t,3> initialPids{};};
+struct Config {uint32_t seconds,qp,systemVolume,micVolume;std::wstring system,mic;bool multi{},gameAudio{};std::array<uint32_t,3> initialPids{};uint32_t fps=60,initialMiB=128,limitMiB=128;};
 struct State {
     std::atomic<bool> stop{},failed{},recovering{};
     std::mutex videoMutex;
@@ -57,7 +58,7 @@ HRESULT openVideo(SessionPtr& session,EsaltStats& st,const Config& cfg) {
         if(FAILED(hr))return hr;
     }
     if(!st.updated)return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
-    if(FAILED(hr=esalt_nvenc_start(raw,fps,cfg.qp)))return hr;
+    if(FAILED(hr=esalt_nvenc_start(raw,cfg.fps,cfg.qp)))return hr;
     session=std::move(next);
     return S_OK;
 }
@@ -77,7 +78,7 @@ HRESULT resetRing(State& s,const Config& cfg,const EsaltStats& st,uint64_t audio
     std::lock_guard<std::mutex> lock(s.videoMutex);
     s.ring.reset();
     void* r{};
-    auto hr=esalt_replay_create(fps,cfg.seconds,capacity,&r);
+    auto hr=esalt_replay_create_adaptive(cfg.fps,cfg.seconds,cfg.initialMiB*MiB,cfg.limitMiB*MiB,&r);
     if(FAILED(hr))return hr;
     s.ring.reset(r);s.width=st.width;s.height=st.height;
     s.audioOffset=(esalt_qpc100ns()-audioEpoch)*48000/10000000;
@@ -120,10 +121,10 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
     auto nextStats=start+std::chrono::seconds(1);
     uint64_t previousUpdated=st.updated;
     while(!s.stop){
-        auto deadline=start+std::chrono::microseconds(i*1000000/fps);
+        auto deadline=start+std::chrono::microseconds(i*1000000/cfg.fps);
         std::this_thread::sleep_until(deadline);
         if(s.stop)break;
-        if(std::chrono::steady_clock::now()-deadline>std::chrono::microseconds(1000000/fps))++s.lateFrames;
+        if(std::chrono::steady_clock::now()-deadline>std::chrono::microseconds(1000000/cfg.fps))++s.lateFrames;
         if(s.system&&FAILED(hr=s.system->status()))return hr;
         if(s.mic&&FAILED(hr=s.mic->status()))return hr;
         if(std::chrono::steady_clock::now()-deadline>std::chrono::seconds(2))hr=DXGI_ERROR_ACCESS_LOST;
@@ -157,20 +158,20 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
             EsaltReplayStats info{};
             {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&info);}
             // A single, low frequency structured record on stderr. No media or names.
-            std::fprintf(stderr,"BENCH1 %llu %llu %llu %llu %llu %llu %llu %llu %u %u %u %u\n",
+            std::fprintf(stderr,"BENCH2 %llu %llu %llu %llu %llu %llu %llu %llu %u %u %u %u %u %u\n",
                 (unsigned long long)s.encoded,(unsigned long long)s.encodeUs,
                 (unsigned long long)s.maxEncodeUs,(unsigned long long)s.lateFrames,
                 (unsigned long long)s.rejected,(unsigned long long)s.recoveries,
                 (unsigned long long)s.updates,(unsigned long long)info.frames,
-                info.bytes,info.capacity,st.width,st.height);
+                info.bytes,info.capacity,st.width,st.height,cfg.fps,cfg.limitMiB);
             std::fflush(stderr);
             s.maxEncodeUs=0;
             nextStats=now+std::chrono::seconds(1);
         }
-        if((!startup.sent||s.recovering)&&i>=fps*2-1){
+        if((!startup.sent||s.recovering)&&i>=cfg.fps*2-1){
             EsaltReplayStats stats{};
             {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&stats);}
-            if(stats.frames>=fps){
+            if(stats.frames>=cfg.fps){
                 startup.send(S_OK);
                 if(s.recovering.exchange(false)){std::fprintf(stderr,"RECOVERED capture %ux%u\n",st.width,st.height);std::fflush(stderr);}
             }
@@ -200,8 +201,8 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
     if(s.mic)mic=std::make_unique<AudioRing>(s.mic->capture.snapshot());
     if(cfg.multi)for(size_t i=0;i<tracks.size();++i)if(s.tracks[i])tracks[i]=std::make_unique<AudioRing>(s.tracks[i]->capture.snapshot());
     EsaltReplayStats clip{};esalt_replay_stats(copy.get(),&clip);
-    auto first=audioOffset+clip.first_frame*48000/fps;
-    auto frames=uint32_t(std::min<uint64_t>(48000,clip.frames*48000/fps));
+    auto first=audioOffset+clip.first_frame*48000/cfg.fps;
+    auto frames=uint32_t(std::min<uint64_t>(48000,clip.frames*48000/cfg.fps));
     auto report=[&](const char* name,const AudioRing* track){
         if(!track)return;
         std::fprintf(stderr,"AUDIO export %s first=%llu end=%lld peak_first_second=%u\n",name,
@@ -210,14 +211,14 @@ HRESULT save(State& s,const Config& cfg,const std::wstring& path) {
     report("system",system.get());report("mic",mic.get());
     for(size_t k=0;k<tracks.size();++k){const char* names[]={"app0","app1","app2"};report(names[k],tracks[k].get());}
     std::fflush(stderr);
-    if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),width,height,fps,system.get(),mic.get(),audioOffset);
+    if(!cfg.multi)return esalt_write_mp4(path.c_str(),copy.get(),width,height,cfg.fps,system.get(),mic.get(),audioOffset);
     std::array<const AudioRing*,4> sources={tracks[0].get(),tracks[1].get(),tracks[2].get(),mic.get()};
     EsaltReplayStats stats{};esalt_replay_stats(copy.get(),&stats);
-    auto hr=esalt_write_mp4(path.c_str(),copy.get(),width,height,fps,nullptr,nullptr,audioOffset,sources.data(),4);
+    auto hr=esalt_write_mp4(path.c_str(),copy.get(),width,height,cfg.fps,nullptr,nullptr,audioOffset,sources.data(),4);
     if(FAILED(hr))return hr;
     for(size_t i=0;i<sources.size();++i){
         auto name=path+L".track"+std::to_wstring(i)+L".wav";
-        hr=esalt_write_track_wav(name.c_str(),sources[i],audioOffset+stats.first_frame*48000/fps,stats.frames*48000/fps);
+        hr=esalt_write_track_wav(name.c_str(),sources[i],audioOffset+stats.first_frame*48000/cfg.fps,stats.frames*48000/cfg.fps);
         if(FAILED(hr))return hr;
     }
     return S_OK;
@@ -235,12 +236,29 @@ bool number(const wchar_t* text,uint32_t& result,uint32_t lo,uint32_t hi){
 }
 int wmain(int argc,wchar_t** argv){
     Config cfg{};
-    if((argc!=7&&argc!=9&&argc!=12)||!number(argv[1],cfg.seconds,5,60)||!number(argv[2],cfg.qp,15,35)||
+    // Preserve old worker command lines; new hosts append a versioned profile.
+    if(argc>=11&&std::wcscmp(argv[argc-4],L"profile")==0){
+        if(!number(argv[argc-3],cfg.fps,30,144)||
+           (cfg.fps!=30&&cfg.fps!=60&&cfg.fps!=120&&cfg.fps!=144)||
+           !number(argv[argc-2],cfg.initialMiB,64,2048)||
+           !number(argv[argc-1],cfg.limitMiB,0,2048))return 1;
+        argc-=4;
+        if(cfg.limitMiB==0){
+            MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+            uint64_t limit=512;
+            if(GlobalMemoryStatusEx(&memory))
+                limit=std::min<uint64_t>(memory.ullTotalPhys/MiB/8,memory.ullAvailPhys/MiB/4);
+            cfg.limitMiB=uint32_t(std::clamp<uint64_t>(limit,128,2048));
+        }
+        if(cfg.limitMiB<cfg.initialMiB)return 1;
+    }
+    if((argc!=7&&argc!=9&&argc!=12)||!number(argv[1],cfg.seconds,5,300)||!number(argv[2],cfg.qp,15,35)||
        !number(argv[5],cfg.systemVolume,0,100)||!number(argv[6],cfg.micVolume,0,100))return 1;
     cfg.system=argv[3];cfg.mic=argv[4];
     if(argc>=9){cfg.multi=std::wcscmp(argv[7],L"multi")==0;cfg.gameAudio=std::wcscmp(argv[8],L"1")==0;}
     if(argc==12)for(size_t k=0;k<3;++k)if(!number(argv[9+k],cfg.initialPids[k],0,UINT32_MAX))return 1;
     Com com;if(FAILED(com.hr))return 2;
+    std::fprintf(stderr,"PROFILE %u FPS %u s ring initial=%u MiB limit=%u MiB\n",cfg.fps,cfg.seconds,cfg.initialMiB,cfg.limitMiB);
     State state;Startup startup;auto ready=startup.promise.get_future();
     std::thread thread([&]{
         HRESULT hr=E_FAIL;
