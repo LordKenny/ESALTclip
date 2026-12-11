@@ -957,7 +957,7 @@ public partial class MainWindow : Window
             StopVoice();
             RemoveReplayHotkey();
             try { await _replay.StopAsync(); } catch (Exception cleanup) { System.Diagnostics.Debug.WriteLine(cleanup); }
-            CaptureDiagnostics.Write("Replay start failed: "+ex.Message);
+            ClipForge.Helpers.CaptureDiagnostics.Write("Replay start failed: "+ex.Message);
             SetReplayStatus($"Erreur : {ex.Message}", Brushes.OrangeRed);
         }
         finally
