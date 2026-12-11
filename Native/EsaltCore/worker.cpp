@@ -27,6 +27,9 @@ struct State {
     std::array<std::unique_ptr<ProcessTrack>,3> tracks;
     uint32_t width{},height{};
     uint64_t audioOffset{};
+    // Only the capture thread updates these lifetime counters.
+    uint64_t encoded{},encodeUs{},lateFrames{},rejected{},recoveries{},updates{};
+    uint64_t maxEncodeUs{};
 };
 struct Com {HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);~Com(){if(SUCCEEDED(hr))CoUninitialize();}};
 void error(const char* stage,HRESULT hr){std::fprintf(stderr,"%s: 0x%08x\n",stage,unsigned(hr));std::fflush(stderr);}
@@ -38,7 +41,9 @@ struct Startup {
 static int32_t push(const uint8_t* p,uint32_t n,uint64_t f,uint32_t idr,void* user){
     auto& s=*static_cast<State*>(user);
     std::lock_guard<std::mutex> lock(s.videoMutex);
-    return esalt_replay_push(s.ring.get(),p,n,f,idr)<0?-1:0;
+    auto hr=esalt_replay_push(s.ring.get(),p,n,f,idr);
+    if(hr==S_FALSE)++s.rejected;
+    return FAILED(hr)?-1:0;
 }
 using SessionPtr=std::unique_ptr<void,decltype(&esalt_destroy)>;
 HRESULT openVideo(SessionPtr& session,EsaltStats& st,const Config& cfg) {
@@ -112,10 +117,13 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
     if(FAILED(hr=resetRing(s,cfg,st,audioEpoch)))return hr;
     auto start=std::chrono::steady_clock::now();
     uint64_t i=0;
+    auto nextStats=start+std::chrono::seconds(1);
+    uint64_t previousUpdated=st.updated;
     while(!s.stop){
         auto deadline=start+std::chrono::microseconds(i*1000000/fps);
         std::this_thread::sleep_until(deadline);
         if(s.stop)break;
+        if(std::chrono::steady_clock::now()-deadline>std::chrono::microseconds(1000000/fps))++s.lateFrames;
         if(s.system&&FAILED(hr=s.system->status()))return hr;
         if(s.mic&&FAILED(hr=s.mic->status()))return hr;
         if(std::chrono::steady_clock::now()-deadline>std::chrono::seconds(2))hr=DXGI_ERROR_ACCESS_LOST;
@@ -123,6 +131,7 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
         if(FAILED(hr)){
             if(!recoverableCapture(hr))return hr;
             s.recovering=true;
+            ++s.recoveries;
             error("RECOVERING capture",hr);
             session.reset();
             // The previous frame size and encoder headers may no longer match.
@@ -132,9 +141,32 @@ HRESULT capture(State& s,const Config& cfg,Startup& startup){
             if(FAILED(hr))return s.stop?S_OK:hr;
             if(FAILED(hr=resetRing(s,cfg,st,audioEpoch)))return hr;
             i=0;start=std::chrono::steady_clock::now();
+            previousUpdated=st.updated;
             continue;
         }
+        if(st.updated>=previousUpdated)s.updates+=st.updated-previousUpdated;
+        previousUpdated=st.updated;
+        auto encodeStart=std::chrono::steady_clock::now();
         if(FAILED(hr=esalt_nvenc_frame(session.get(),i,push,&s)))return hr;
+        auto elapsedUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-encodeStart).count());
+        ++s.encoded;s.encodeUs+=elapsedUs;
+        if(elapsedUs>s.maxEncodeUs)s.maxEncodeUs=elapsedUs;
+        auto now=std::chrono::steady_clock::now();
+        if(now>=nextStats){
+            EsaltReplayStats info{};
+            {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&info);}
+            // A single, low frequency structured record on stderr. No media or names.
+            std::fprintf(stderr,"BENCH1 %llu %llu %llu %llu %llu %llu %llu %llu %u %u %u %u\n",
+                (unsigned long long)s.encoded,(unsigned long long)s.encodeUs,
+                (unsigned long long)s.maxEncodeUs,(unsigned long long)s.lateFrames,
+                (unsigned long long)s.rejected,(unsigned long long)s.recoveries,
+                (unsigned long long)s.updates,(unsigned long long)info.frames,
+                info.bytes,info.capacity,st.width,st.height);
+            std::fflush(stderr);
+            s.maxEncodeUs=0;
+            nextStats=now+std::chrono::seconds(1);
+        }
         if((!startup.sent||s.recovering)&&i>=fps*2-1){
             EsaltReplayStats stats{};
             {std::lock_guard<std::mutex> lock(s.videoMutex);esalt_replay_stats(s.ring.get(),&stats);}

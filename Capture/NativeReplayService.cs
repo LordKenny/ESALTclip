@@ -10,6 +10,7 @@ namespace ClipForge.Capture;
 internal sealed class NativeReplayService
 {
     private Process? _process;
+    private NativeBenchmarkMetrics? _benchmarkMetrics;
     private volatile bool _failed;
     private volatile bool _recovering;
     public bool IsRecovering => _recovering && IsRunning;
@@ -94,6 +95,12 @@ internal sealed class NativeReplayService
         _process.ErrorDataReceived += (_,e) =>
         {
             if (e.Data is not { } line) return;
+            if(line.StartsWith("BENCH1 ",StringComparison.Ordinal))
+            {
+                if(NativeBenchmarkMetrics.TryParse(line,out var metrics))
+                    Volatile.Write(ref _benchmarkMetrics,metrics);
+                return;
+            }
             Log(line);
             if (line.StartsWith("FATAL",StringComparison.Ordinal)) _failed=true;
             else if(line.StartsWith("RECOVERING",StringComparison.Ordinal)) _recovering=true;
@@ -179,7 +186,38 @@ internal sealed class NativeReplayService
         var message=(await errors).Text;
         if(process.ExitCode!=0||!File.Exists(output))throw new InvalidOperationException("Export multipiste : "+message);
     }
-    public async Task<string> SaveAsync(string? gameName)
+    internal NativeProcessSample SampleBenchmark()
+    {
+        var p=_process;
+        if(p is null||!IsRunning)throw new InvalidOperationException("ESALT Core doit être actif.");
+        p.Refresh();
+        var metrics=Volatile.Read(ref _benchmarkMetrics);
+        if(metrics is not null&&Stopwatch.GetElapsedTime(metrics.Timestamp)>TimeSpan.FromSeconds(4))metrics=null;
+        return new(Stopwatch.GetTimestamp(),p.Id,p.TotalProcessorTime.Ticks,p.WorkingSet64,p.PrivateMemorySize64,metrics);
+    }
+
+    internal async Task<(double Milliseconds,long Bytes)> BenchmarkSaveAsync()
+    {
+        string directory=Path.Combine(Path.GetTempPath(),"ESALT-Benchmark-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var watch=Stopwatch.StartNew();
+            string output=await SaveAsync(null,Path.Combine(directory,"benchmark.mp4"));
+            double ms=watch.Elapsed.TotalMilliseconds;
+            long bytes=new FileInfo(output).Length;
+            if(bytes==0)throw new InvalidOperationException("Export benchmark vide.");
+            return(ms,bytes);
+        }
+        finally
+        {
+            try{Directory.Delete(directory,true);}
+            catch(IOException ex){Log("Benchmark cleanup: "+ex.Message);}
+            catch(UnauthorizedAccessException ex){Log("Benchmark cleanup: "+ex.Message);}
+        }
+    }
+
+    public async Task<string> SaveAsync(string? gameName,string? benchmarkPath=null)
     {
         await _commands.WaitAsync();
         string? path=null, staging=null, publishedTracks=null;
@@ -187,9 +225,9 @@ internal sealed class NativeReplayService
         try
         {
             if (!HasBufferedClip || _process is null) throw new InvalidOperationException("Replay natif indisponible ou en récupération.");
-            string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge");
+            string dir=benchmarkPath is null?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge"):Path.GetDirectoryName(benchmarkPath)!;
             Directory.CreateDirectory(dir);
-            path=Path.Combine(dir,$"Replay_{GameDetectionRules.FilePrefix(gameName)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");
+            path=benchmarkPath??Path.Combine(dir,$"Replay_{GameDetectionRules.FilePrefix(gameName)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.mp4");
             string input=path;
             if(_trackNames is not null)
             {

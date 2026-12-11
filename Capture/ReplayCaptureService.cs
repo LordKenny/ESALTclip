@@ -20,6 +20,7 @@ public sealed class ReplayCaptureService
     private NativeReplayService? _native;
     internal string NativeFallbackReason { get; private set; } = "";
     internal bool IsNative => _native is not null && _native.IsRunning;
+    internal NativeReplayService? NativeBenchmarkTarget => IsNative?_native:null;
     internal EncoderProfile? ActiveEncoder { get; private set; }
     private CancellationTokenSource? _cts;
     private NamedPipeServerStream? _pipe;
