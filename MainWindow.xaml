@@ -502,6 +502,12 @@
                   <TextBlock x:Name="MontageNavLabel" Text="Montage" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
+              <Button x:Name="HighlightsNav" ToolTip="Highlights" AutomationProperties.Name="Highlights" Style="{StaticResource NavButton}" Click="HighlightsNav_Click">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="✦" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                  <TextBlock x:Name="HighlightsNavLabel" Text="Highlights" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <Button x:Name="CompressorNav" ToolTip="Compresseur" AutomationProperties.Name="Compresseur" Style="{StaticResource NavButton}" Click="CompressorNav_Click">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="29" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -651,6 +657,68 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="ClipsPage" Visibility="Collapsed"/>
+        <Grid x:Name="HighlightsPage" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <TextBlock Text="CS2 / DEMO ANALYZER" Style="{StaticResource Eyebrow}" Foreground="#A1E6D0"/>
+              <TextBlock Text="Les meilleures actions de ton match" FontSize="20" FontWeight="SemiBold" Margin="0,6,0,8"/>
+              <TextBlock Text="Importe une démo CS2 (.dem) de Steam, Premier ou FACEIT. Le fichier est analysé localement." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+              <WrapPanel>
+                <Button x:Name="DemoImportButton" Content="Importer une démo" Style="{StaticResource PrimaryButton}" Click="DemoImport_Click" Margin="0,0,8,0"/>
+                <Button x:Name="DemoCancelButton" Content="Annuler" Style="{StaticResource SecondaryButton}" Click="DemoCancel_Click" IsEnabled="False"/>
+              </WrapPanel>
+              <TextBlock x:Name="DemoStatusText" Text="Choisis une démo pour commencer." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,12,0">
+                <TextBlock Text="Joueur du highlight" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <ComboBox x:Name="DemoPlayerCombo" SelectionChanged="DemoPlayerChanged" IsEnabled="False">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" Margin="0,2">
+                        <Grid Width="38" Height="38" Margin="0,0,10,0">
+                          <Border Background="#35304D" CornerRadius="7">
+                            <TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="Bold" Foreground="#E9EDF7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Image Source="{Binding Avatar}" Stretch="UniformToFill"/>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                          <TextBlock Text="{Binding KillLabel}" FontSize="11" Foreground="#929BAD"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <CheckBox x:Name="DemoAvatarsCheckBox" Content="Afficher les photos Steam (Internet)" IsChecked="True" Checked="DemoAvatarsChanged" Unchecked="DemoAvatarsChanged" Margin="0,8,0,0"/>
+                <TextBlock Text="Seuls les identifiants Steam publics servent à rechercher les avatars. La démo reste sur ton PC." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,5,0,0"/>
+              </StackPanel>
+              <Button Grid.Column="1" x:Name="DemoExportPlanButton" Content="Exporter les actions (JSON)" Style="{StaticResource SecondaryButton}" Click="DemoExportPlan_Click" IsEnabled="False" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <Border Grid.Row="2" Style="{StaticResource Card}">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <TextBlock x:Name="DemoActionsHeading" Text="Actions détectées · analyse uniquement" FontWeight="SemiBold" Margin="0,0,0,10"/>
+              <ListView Grid.Row="1" x:Name="DemoActionsList" Background="Transparent" BorderThickness="0" Foreground="#E9EDF7" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ListView.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="4,7">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="125"/><ColumnDefinition Width="95"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="#A1E6D0"/>
+                      <TextBlock Grid.Column="1" Text="{Binding RoundLabel}" Foreground="#C4B5FD"/>
+                      <StackPanel Grid.Column="2"><TextBlock Text="{Binding TimeLabel}"/><TextBlock Text="{Binding Detail}" Foreground="#929BAD" TextWrapping="Wrap"/></StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListView.ItemTemplate>
+              </ListView>
+            </Grid>
+          </Border>
+        </Grid>
         <Grid x:Name="CompressorPage" Visibility="Collapsed">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="0,0,5,5">

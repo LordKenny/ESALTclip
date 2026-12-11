@@ -37,6 +37,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
           ctest --test-dir "$env:RUNNER_TEMP/esalt-native" -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build and test CS2 demo analyzer
+        shell: pwsh
+        working-directory: Native/EsaltDemoParser
+        run: |
+          go mod tidy
+          if ($LASTEXITCODE -ne 0) { throw 'Demo dependencies failed' }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Demo analyzer tests failed' }
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -o "$env:RUNNER_TEMP/EsaltDemoParser.exe" .
+          if ($LASTEXITCODE -ne 0) { throw 'Demo analyzer build failed' }
       - name: Validate version and publish
         shell: pwsh
         run: |
@@ -51,6 +66,8 @@ jobs:
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/NativeCore" | Out-Null
           Copy-Item "$env:RUNNER_TEMP/esalt-native/Release/EsaltCore.dll","$env:RUNNER_TEMP/esalt-native/Release/EsaltCoreWorker.exe" "$env:RUNNER_TEMP/esalt-publish/NativeCore"
           if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP/esalt-publish/Assets/easteregg.wav" -PathType Leaf)) { throw "Required audio asset missing from publish output" }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/Highlights" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/EsaltDemoParser.exe","Native/EsaltDemoParser/demoinfocs-LICENSE.txt" "$env:RUNNER_TEMP/esalt-publish/Highlights"
           $version | Set-Content "$env:RUNNER_TEMP/esalt-publish/ESALTClip.portable" -Encoding ascii
           @'
           ESALT Clip - Windows x64 portable
