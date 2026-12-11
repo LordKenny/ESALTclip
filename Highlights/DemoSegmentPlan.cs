@@ -14,7 +14,8 @@ internal static class DemoSegmentPlan
             throw new InvalidOperationException("Réimporte la démo : les ticks détaillés sont nécessaires.");
         var ticks=action.KillTicks.OrderBy(t=>t).ToArray();
         if(ticks[0]<0||ticks[^1]>int.MaxValue-2048)throw new InvalidOperationException("Ticks invalides.");
-        int pre=(int)Math.Ceiling(rate*3),post=(int)Math.Ceiling(rate*2),merge=(int)Math.Ceiling(rate);
+        // Short montage windows: no long idle padding between kills.
+        int pre=(int)Math.Ceiling(rate*1.5),post=(int)Math.Ceiling(rate*0.8),merge=(int)Math.Floor(rate*0.25);
         var list=new List<DemoSegment>();
         foreach(int tick in ticks)
         {

@@ -6,3 +6,6 @@ Import again to obtain individual kill ticks and tickrate. Segment planner retai
 
 
 0.6.17: capture video-only MPEG-TS and process audio as separate raw PCM. Stop video with q after verified demo end; inspect decoded frame count and audio byte length before accepting a segment, even if video FFmpeg exits abnormally. Retry a failed video segment once using the software conversion/encoding path. Trim streams independently in a separate offline MP4 assembly. Keep validated parts and manifest in LocalAppData/ClipForge/HighlightsWork if later capture/assembly fails. No incomplete ACE is published. Video/audio timing remains estimated and live FFmpeg/CS2 behavior must be tested.
+
+
+0.6.18: tighter default kill windows (1.5s before, 0.8s after, merge gap at most 0.25s). Clean demo render profile is reapplied after seek and spectator selection: demo_ui_mode 0, death notices only, FPS/TrueView status/telemetry off, viewmodel FOV 68 and offsets 2.5/0/-1.5. Uses native game commands; visual effect depends on CS2, including TrueView's use of recorded player settings. Completion notification uses existing ESALT clip sound and preferences only after verified final MP4, so it cannot contaminate the recording. Alt-Tab is safe during offline assembly and after completion, but not during active game control. The local key/convar backup and restore remain in place.

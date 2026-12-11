@@ -52,6 +52,10 @@ internal sealed class Cs2DemoControl
             throw new InvalidOperationException("Pseudo non compatible avec la sélection automatique.");
         return "spec_player \""+name+"\"";
     }
+    internal const string CleanRenderProfile =
+        "demo_ui_mode 0\ncl_draw_only_deathnotices 1\ncl_showfps 0\ncl_trueview_show_status 0\n"+
+        "cl_hud_telemetry_frametime_show 0\ncl_hud_telemetry_ping_show 0\ncl_hud_telemetry_net_misdelivery_show 0\n"+
+        "viewmodel_presetpos 1\nviewmodel_fov 68\nviewmodel_offset_x 2.5\nviewmodel_offset_y 0\nviewmodel_offset_z -1.5";
     private long LogLength()
     {
         try{return File.Exists(_log)?new FileInfo(_log).Length:0;}
@@ -130,6 +134,9 @@ internal sealed class Cs2DemoControl
                     await SendAsync("spec_mode 1",token);
                     await Task.Delay(300,token);
                     await SendAsync(PlayerCommand(player)+"\nspec_show_xray 0\ndemo_timescale 1\ndemo_pause",token);
+                    // Apply after each seek and spectator change; idempotent values,
+                    // not the demoui toggle (which could reopen the panel).
+                    await SendAsync(CleanRenderProfile,token);
                     await Task.Delay(400,token);
                     int verified=await TickAsync(token);
                     if(Math.Abs((long)verified-segment.StartTick)>8)break;

@@ -49,7 +49,8 @@ public partial class MainWindow
         try
         {
             string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,text=>DemoClipStatus.Text=text,token);
-            DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output);
+            DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output)+" · Tu peux Alt-Tab.";
+            PlayNotificationSound();
             RefreshDashboard();
             _audioStudioView?.RefreshAfterCapture();
         }

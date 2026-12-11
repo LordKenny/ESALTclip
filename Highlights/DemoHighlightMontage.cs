@@ -57,7 +57,7 @@ internal static class DemoHighlightMontage
                     }
                 }
             }
-            status("Assemblage MP4 : suppression des temps morts…");
+            status("Captures terminées : tu peux Alt-Tab. Assemblage MP4…");
             await AssembleAsync(parts,pending,token);
             await DemoClipExporter.VerifyAsync(pending,segments.Sum(s=>s.Duration),token);
             token.ThrowIfCancellationRequested();File.Move(pending,output);finished=true;return output;
