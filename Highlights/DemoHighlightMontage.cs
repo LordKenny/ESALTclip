@@ -24,12 +24,26 @@ internal static class DemoHighlightMontage
             {
                 token.ThrowIfCancellationRequested();
                 var segment=segments[i];
-                status($"Séquence {i+1}/{segments.Length} : déplacement automatique au tick {segment.StartTick}…");
-                await control.SeekAsync(segment,player,token);
                 string part=Path.Combine(work,$"part{i:D3}.mp4");
-                double start=await DemoClipExporter.RecordAsync(segment,part,control,
-                    text=>status($"Séquence {i+1}/{segments.Length} · {text}"),token);
-                parts.Add((part,start,segment.Duration));
+                for(int attempt=0;;attempt++)
+                {
+                    await control.WaitForForegroundAsync(status,token);
+                    try
+                    {
+                        status($"Séquence {i+1}/{segments.Length} : déplacement automatique au tick {segment.StartTick}…");
+                        await control.SeekAsync(segment,player,token);
+                        double start=await DemoClipExporter.RecordAsync(segment,part,control,
+                            text=>status($"Séquence {i+1}/{segments.Length} · {text}"),token);
+                        parts.Add((part,start,segment.Duration));
+                        break;
+                    }
+                    catch(DemoFocusLostException) when(attempt<3)
+                    {
+                        CaptureDiagnostics.Write("Highlights: focus lost; retry current segment when focus returns.");
+                        if(File.Exists(part))File.Delete(part);
+                        status("CS2 en arrière-plan. Retourne dans le jeu : la séquence sera reprise au début.");
+                    }
+                }
             }
             status("Assemblage MP4 : suppression des temps morts…");
             var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};

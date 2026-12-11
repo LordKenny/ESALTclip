@@ -115,7 +115,8 @@ internal static class DemoClipExporter
                     throw new InvalidOperationException("Impossible de connecter l'audio CS2.");
                 await Task.Delay(100,token);
             }
-            if(game.HasExited||!IsForeground(pid))throw new InvalidOperationException("CS2 doit être au premier plan au démarrage.");
+            if(game.HasExited)throw new InvalidOperationException("CS2 fermé.");
+            control.RequireForeground();
             var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe"))
             {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
@@ -128,27 +129,34 @@ internal static class DemoClipExporter
                 "-t",captureDuration.ToString("0.000",CultureInfo.InvariantCulture),"-movflags","+faststart","-f","mp4",partial]);
             foreach(var arg in args)psi.ArgumentList.Add(arg);
             audio.ClearBuffer();
+            CaptureDiagnostics.Command("Highlights FFmpeg",psi);
             using var process=Process.Start(psi)??throw new InvalidOperationException("FFmpeg n'a pas démarré.");
             var errors=BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
             using var pumpCts=CancellationTokenSource.CreateLinkedTokenSource(token);
             var pump=PumpAudioAsync(process.StandardInput.BaseStream,audio,pumpCts.Token);
             var exited=process.WaitForExitAsync();
             long progressUs=0;
+            int encodedFrames=0;
             var progressTask=Task.Run(async()=>
             {
                 while(await process.StandardOutput.ReadLineAsync() is { } line)
+                {
                     if(line.StartsWith("out_time_us=",StringComparison.Ordinal)&&long.TryParse(line.AsSpan(12),out long us))
                         Interlocked.Exchange(ref progressUs,Math.Max(0,us));
+                    if(line.StartsWith("frame=",StringComparison.Ordinal)&&int.TryParse(line.AsSpan(6),out int frame))
+                        Volatile.Write(ref encodedFrames,frame);
+                }
             });
             double trimStart=0;
             var timer=Stopwatch.StartNew();
-            status($"Enregistrement du highlight ({duration:0.0}s)…");
+            status("Initialisation de la capture vidéo et audio…");
             try
             {
                 // Wait for real encoded data while the demo remains paused.
-                while(Interlocked.Read(ref progressUs)<150000)
+                while(Interlocked.Read(ref progressUs)<150000||Volatile.Read(ref encodedFrames)<5)
                 {
                     token.ThrowIfCancellationRequested();
+                    control.RequireForeground();
                     if(exited.IsCompleted)throw new InvalidOperationException("FFmpeg : "+(await errors).Text);
                     if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
                     if(timer.Elapsed>TimeSpan.FromSeconds(10))throw new TimeoutException("L'encodeur ne confirme pas son démarrage.");
@@ -156,15 +164,25 @@ internal static class DemoClipExporter
                 }
                 trimStart=Interlocked.Read(ref progressUs)/1000000.0;
                 if(trimStart>3.5)throw new InvalidOperationException("Preroll d'encodage trop long.");
+                CaptureDiagnostics.Write($"Highlights: video ready, frames={Volatile.Read(ref encodedFrames)}, preroll={trimStart:0.000}s");
                 var playback=Stopwatch.StartNew();
                 await control.ResumeAsync(token);
-                var remaining=TimeSpan.FromSeconds(duration)-playback.Elapsed;
-                if(remaining>TimeSpan.Zero)await Task.Delay(remaining,token);
+                status($"Enregistrement du highlight ({duration:0.0}s)…");
+                while(playback.Elapsed.TotalSeconds<duration)
+                {
+                    token.ThrowIfCancellationRequested();control.RequireForeground();
+                    if(game.HasExited)throw new InvalidOperationException("CS2 fermé.");
+                    if(exited.IsCompleted)throw new InvalidOperationException("FFmpeg arrêté pendant la lecture : "+(await errors).Text);
+                    if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
+                    var remaining=TimeSpan.FromSeconds(duration)-playback.Elapsed;
+                    if(remaining>TimeSpan.Zero)await Task.Delay(remaining>TimeSpan.FromMilliseconds(100)?TimeSpan.FromMilliseconds(100):remaining,token);
+                }
                 await control.PauseAsync(segment,token);
+                status("Finalisation de la séquence…");
                 while(!exited.IsCompleted)
                 {
                     token.ThrowIfCancellationRequested();
-                    if(game.HasExited||!IsForeground(pid))throw new InvalidOperationException("CS2 a perdu le premier plan : export annulé.");
+                    if(game.HasExited)throw new InvalidOperationException("CS2 fermé.");
                     if(pump.IsCompleted)
                     {
                         // A closed pipe can be normal when FFmpeg is finalizing.
@@ -177,6 +195,7 @@ internal static class DemoClipExporter
                 }
                 await exited;
                 var error=(await errors).Text;
+                CaptureDiagnostics.Write($"Highlights FFmpeg exit={process.ExitCode}: {error}");
                 if(process.ExitCode!=0||!File.Exists(partial))throw new InvalidOperationException("Export MP4 : "+error);
             }
             finally
