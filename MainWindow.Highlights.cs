@@ -28,6 +28,7 @@ public partial class MainWindow
         var cancellation=new CancellationTokenSource();
         _demoCancellation=cancellation;
         _demoResult=null;_demoPath=null;
+        DemoAvatarStatus.Text="";
         DemoPlayerCombo.ItemsSource=null;DemoActionsList.ItemsSource=null;
         DemoPlayerCombo.IsEnabled=false;DemoExportPlanButton.IsEnabled=false;
         DemoImportButton.IsEnabled=false;DemoCancelButton.IsEnabled=true;
@@ -91,6 +92,7 @@ public partial class MainWindow
     }
 
     private void DemoAvatarsChanged(object sender,RoutedEventArgs e)=>RefreshDemoAvatars();
+    private void DemoReloadAvatars_Click(object sender,RoutedEventArgs e)=>RefreshDemoAvatars();
     private async void RefreshDemoAvatars()
     {
         _avatarCancellation?.Cancel();
@@ -98,9 +100,11 @@ public partial class MainWindow
         if(DemoAvatarsCheckBox?.IsChecked!=true)
         {
             foreach(var p in result.Players)p.Avatar=null;
+            DemoAvatarStatus.Text="Photos désactivées.";
             return;
         }
         var cts=new CancellationTokenSource();_avatarCancellation=cts;
+        DemoAvatarStatus.Text="Chargement des photos Steam…";
         try
         {
             await Task.WhenAll(result.Players.Take(64).Select(async p=>
@@ -108,6 +112,11 @@ public partial class MainWindow
                 var avatar=await SteamAvatarService.GetAsync(p.Id,cts.Token);
                 if(!cts.IsCancellationRequested&&ReferenceEquals(_demoResult,result))p.Avatar=avatar;
             }));
+            if(!cts.IsCancellationRequested&&ReferenceEquals(_demoResult,result))
+            {
+                int loaded=result.Players.Count(p=>p.Avatar is not null);
+                DemoAvatarStatus.Text=$"{loaded}/{result.Players.Length} photos chargées."+(loaded==0?" Steam indisponible ou profils sans avatar accessible.":"");
+            }
         }
         catch(OperationCanceledException){}
         finally

@@ -695,6 +695,8 @@
                   </ComboBox.ItemTemplate>
                 </ComboBox>
                 <CheckBox x:Name="DemoAvatarsCheckBox" Content="Afficher les photos Steam (Internet)" IsChecked="True" Checked="DemoAvatarsChanged" Unchecked="DemoAvatarsChanged" Margin="0,8,0,0"/>
+                <TextBlock x:Name="DemoAvatarStatus" Style="{StaticResource Description}" FontSize="11" Margin="0,5,0,0"/>
+                <Button Content="Recharger les avatars" Style="{StaticResource SecondaryButton}" Click="DemoReloadAvatars_Click" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                 <TextBlock Text="Seuls les identifiants Steam publics servent à rechercher les avatars. La démo reste sur ton PC." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,5,0,0"/>
               </StackPanel>
               <Button Grid.Column="1" x:Name="DemoExportPlanButton" Content="Exporter les actions (JSON)" Style="{StaticResource SecondaryButton}" Click="DemoExportPlan_Click" IsEnabled="False" VerticalAlignment="Center"/>
