@@ -19,6 +19,7 @@ public sealed class ReplayCaptureService
     private Process? _process;
     private NativeReplayService? _native;
     internal string NativeFallbackReason { get; private set; } = "";
+    internal bool IsNative => _native is not null && _native.IsRunning;
     internal EncoderProfile? ActiveEncoder { get; private set; }
     private CancellationTokenSource? _cts;
     private NamedPipeServerStream? _pipe;
@@ -217,7 +218,7 @@ public sealed class ReplayCaptureService
         }
     }
 
-    public async Task StartAsync(CaptureSettings settings)
+    public async Task StartAsync(CaptureSettings settings, bool requireNative = false)
     {
         if (_process is not null || _native is not null)
             throw new InvalidOperationException(
@@ -229,7 +230,7 @@ public sealed class ReplayCaptureService
         ActiveCaptureWindow = target.Key.StartsWith("window:",StringComparison.Ordinal) ? target.Handle : IntPtr.Zero;
         CaptureDiagnostics.Write($"Source={target.Label}; HWND/HMONITOR={target.Handle.ToInt64()}; FPS={fps}; EncoderPreference={settings.Encoder}; MultiTrack={settings.SeparateApplicationAudio}");
         NativeFallbackReason = "";
-        if (settings.ExperimentalNativeReplay)
+        if (settings.ExperimentalNativeReplay || requireNative)
         {
             string? reason = NativeReplayService.Incompatible(settings,target);
             if (reason is null)
@@ -250,7 +251,8 @@ public sealed class ReplayCaptureService
                 }
             }
             NativeFallbackReason = reason ?? "Moteur natif indisponible";
-            CaptureDiagnostics.Write("Native replay fallback: " + NativeFallbackReason);
+            CaptureDiagnostics.Write("Native replay unavailable: " + NativeFallbackReason);
+            if(requireNative)throw new InvalidOperationException("ESALT Core indisponible : "+NativeFallbackReason+" (aucun secours FFmpeg automatique).");
         }
         ActiveEncoder = await VideoEncoder.SelectAsync(settings.Encoder, fps, "native", settings.Quality, replay: true, target: target);
 

@@ -120,6 +120,8 @@ public partial class MainWindow : Window
     private bool _closeRequested;
     private bool _audioTesting;
     private bool _replayExpected;
+    private CaptureSettings? _activeReplayProfile;
+    private bool _restoreNativeReplayRequired;
     private string _activeHotkey = "F8";
     private int _activeReplaySeconds = 60;
 
@@ -213,8 +215,9 @@ public partial class MainWindow : Window
         RefreshDiscordPresence();
         bool idle = !_replayBusy && !_savingClip && !_busy && !_shutdownInProgress && !_closeRequested && !_audioTesting;
         bool buffered = running && _replay.HasBufferedClip;
-        SetButtonEnabled(ReplayButton, idle && !_recording);
-        SetButtonEnabled(RecordButton, idle && !running);
+        bool demoActive=_demoRenderCancellation is not null || _demoClipCancellation is not null;
+        SetButtonEnabled(ReplayButton, idle && !_recording && !demoActive);
+        SetButtonEnabled(RecordButton, idle && !running && !demoActive);
         SetButtonEnabled(SaveClipButton, idle && buffered);
         string buttonText = running ? "Désactiver le replay instantané" : "Activer le replay instantané";
         if (!Equals(ReplayButton.Content, buttonText)) ReplayButton.Content = buttonText;
@@ -890,7 +893,7 @@ public partial class MainWindow : Window
         await SetReplayEnabledAsync(!_replay.IsRunning);
     }
 
-    private async Task SetReplayEnabledAsync(bool enabled)
+    private async Task SetReplayEnabledAsync(bool enabled, CaptureSettings? resumeProfile = null, bool requireNative = false)
     {
         if(enabled&&(_demoRenderCancellation is not null||_demoClipCancellation is not null))return;
         if (_replayBusy || _savingClip || _recording || _busy || _shutdownInProgress || _closeRequested || _audioTesting)
@@ -911,14 +914,14 @@ public partial class MainWindow : Window
             }
 
             SetReplayStatus("Test de l’encodeur vidéo et démarrage du replay…", Brushes.Gold);
-            ReadSettings();
+            if(resumeProfile is null)ReadSettings();
             StopVoice();
             await _replay.StopAsync();
             RegisterReplayHotkey();
 
             // Use a session snapshot; a missing endpoint must not prevent video capture.
             var session = System.Text.Json.JsonSerializer.Deserialize<CaptureSettings>(
-                System.Text.Json.JsonSerializer.Serialize(_settings))!;
+                System.Text.Json.JsonSerializer.Serialize(resumeProfile ?? _settings))!;
             var missing = new List<string>();
             if (session.MicrophoneEnabled && string.IsNullOrWhiteSpace(session.MicrophoneId))
             {
@@ -931,7 +934,11 @@ public partial class MainWindow : Window
                 missing.Add("sortie audio indisponible");
             }
             _replay.SetAutomaticGame(session.AutoDetectGame ? _detectedGame?.Pid ?? 0 : 0);
-            await _replay.StartAsync(session);
+            // A previous native replay must not silently become FFmpeg after a demo.
+            bool nativeOnly=requireNative || (_restoreNativeReplayRequired && session.ExperimentalNativeReplay);
+            await _replay.StartAsync(session,nativeOnly);
+            _activeReplayProfile=session;
+            _restoreNativeReplayRequired=false;
             _lastGameWindow = IntPtr.Zero;
             TickGameDetection();
             _activeReplaySeconds = session.ReplaySeconds;

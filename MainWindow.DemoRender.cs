@@ -41,7 +41,11 @@ public partial class MainWindow
         if(DemoRenderResolution.SelectedItem is not ComboBoxItem item||item.Tag is not string resolution)return;
         var dimensions=resolution.Split('x');if(dimensions.Length!=2||!int.TryParse(dimensions[0],out int width)||!int.TryParse(dimensions[1],out int height))return;
         if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté. F9 est réservé au pilotage temporaire (tes raccourcis seront restaurés). Lorsque la démo est chargée, ferme la console si elle est ouverte et appuie sur F8 dans CS2. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        bool resumeReplay=_replay.IsRunning;
+        bool resumeNative=_replay.IsNative;
+        var replayProfile=resumeReplay?_activeReplayProfile:null;
         var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
+        UpdateReplayControls();
         DemoImportButton.IsEnabled=false;UpdateDemoRenderControls();
         bool hotkey=false;
         try
@@ -55,7 +59,47 @@ public partial class MainWindow
         }
         catch(OperationCanceledException){DemoRenderStatus.Text="Session annulée. Si CS2 est ouvert, ferme-le puis restaure le profil.";}
         catch(Exception ex){DemoRenderStatus.Text=ex.Message+(Cs2DemoSession.HasPending?" · Sauvegarde conservée ; utilise Restaurer le profil CS2.":"");}
-        finally{if(hotkey)UnregisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId);_demoClipCancellation?.Cancel();_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
+        finally
+        {
+            if(hotkey)UnregisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId);
+            _demoClipCancellation?.Cancel();
+            // The highlight encoder must be stopped before acquiring the native GPU again.
+            var export=_demoClipTask;
+            if(export is not null)
+            {
+                try{await export;}catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+            }
+            _demoRenderCancellation=null;
+            cts.Dispose();
+            DemoImportButton.IsEnabled=_demoCancellation is null;
+            UpdateDemoRenderControls();
+            UpdateReplayControls();
+            if(resumeReplay&&!_shutdownInProgress&&!_closeRequested&&!_replay.IsRunning)
+            {
+                _restoreNativeReplayRequired=resumeNative;
+                if(Cs2DemoSession.IsGameRunning()||Cs2DemoSession.HasPending)
+                {
+                    DemoRenderStatus.Text+=" · Ferme CS2 et restaure le profil avant de réactiver le replay.";
+                }
+                else
+                {
+                    // Let the game release its DXGI/NVENC resources before restarting.
+                    await Task.Delay(750);
+                    if(!_shutdownInProgress&&!_closeRequested&&!_replay.IsRunning)
+                    {
+                        await SetReplayEnabledAsync(true,replayProfile,resumeNative);
+                        if(resumeNative&&!_replay.IsNative&&!_shutdownInProgress&&!_closeRequested)
+                        {
+                            await Task.Delay(1500);
+                            if(!_shutdownInProgress&&!_closeRequested&&!_replay.IsRunning)
+                                await SetReplayEnabledAsync(true,replayProfile,true);
+                        }
+                        if(_replay.IsRunning)DemoRenderStatus.Text+=" · Replay restauré.";
+                        else DemoRenderStatus.Text+=" · Replay non restauré : consulte Capture.";
+                    }
+                }
+            }
+        }
     }
     private void DemoStopSession_Click(object sender,RoutedEventArgs e){_demoClipCancellation?.Cancel();_demoRenderCancellation?.Cancel();}
     private void DemoRestoreProfile_Click(object sender,RoutedEventArgs e)
