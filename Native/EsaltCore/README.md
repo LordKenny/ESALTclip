@@ -33,3 +33,7 @@ On recoverable capture errors, release the D3D/NVENC session and retry opening t
 
 ## Leading audio silence investigation
 Initial application PIDs are passed in worker startup arguments before the capture clock begins; the audio threads get a bounded preroll (up to 3.5 s), including normal endpoint mode. Subsequent PID monitoring remains active. Export logs first-second PCM peak and timeline positions per source; this distinguishes PCM silence from later AAC/container/player behavior. Genuine silence is preserved. No forced shift of the track and no changes to AAC encoding in this patch. If the symptom remains on long-running replays, compare first-second PCM diagnostics with decoded MP4/sidecar. Hardware validation required.
+
+
+## Developer benchmark (0.6.22)
+The worker emits BENCH1 telemetry once per second: cumulative encoded frames, elapsed synchronous encode call time (including callback), late deadlines, rejected ring pushes, recoveries and desktop updates, plus current ring bytes/frames and interval maximum encode duration. Ordinary ring eviction is not counted as lost capture. C# samples the existing process CPU time and memory, rejects stale telemetry and process changes, and writes local TXT/JSON/CSV reports. Optional temporary export uses normal native save and multitrack sidecar path, removes temporary media, and measures end-to-end save latency. No new capture session. CPU is normalized by logical processors; no GPU engine utilization or game FPS is claimed. Hosted tests cover parsing and arithmetic, not hardware performance.

@@ -1220,6 +1220,31 @@
                           <TextBlock x:Name="DeveloperOverlayStatus" Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         </StackPanel>
                       </Border>
+                      <Border Background="#101520" BorderBrush="#30384A" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,14,0,0">
+                        <StackPanel>
+                          <TextBlock Text="ESALT CORE / BENCHMARK" Style="{StaticResource Eyebrow}"/>
+                          <TextBlock Text="Mesures en conditions réelles" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,8"/>
+                          <TextBlock Text="Active le replay ESALT Core, lance le test puis retourne dans ton jeu. Le test démarre après 5 secondes. Aucun réglage ni historique de replay modifié." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                          <WrapPanel>
+                            <ComboBox x:Name="BenchmarkDurationCombo" Width="140" SelectedIndex="1" Margin="0,0,12,8">
+                              <ComboBoxItem Content="15 secondes" Tag="15"/>
+                              <ComboBoxItem Content="30 secondes" Tag="30"/>
+                              <ComboBoxItem Content="60 secondes" Tag="60"/>
+                            </ComboBox>
+                            <CheckBox x:Name="BenchmarkExportCheck" Content="Tester aussi la sauvegarde" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                          </WrapPanel>
+                          <WrapPanel>
+                            <Button x:Name="BenchmarkStartButton" Content="Lancer le benchmark" Style="{StaticResource PrimaryButton}" Click="StartBenchmark_Click" Margin="0,0,8,8"/>
+                            <Button x:Name="BenchmarkCancelButton" Content="Annuler" Style="{StaticResource SecondaryButton}" Click="CancelBenchmark_Click" IsEnabled="False" Margin="0,0,8,8"/>
+                            <Button x:Name="BenchmarkCopyButton" Content="Copier le rapport" Style="{StaticResource SecondaryButton}" Click="CopyBenchmark_Click" IsEnabled="False" Margin="0,0,8,8"/>
+                            <Button x:Name="BenchmarkFolderButton" Content="Rapports" Style="{StaticResource SecondaryButton}" Click="OpenBenchmarkFolder_Click" Margin="0,0,8,8"/>
+                          </WrapPanel>
+                          <ProgressBar x:Name="BenchmarkProgress" Minimum="0" Maximum="100" Height="7" Margin="0,4,0,10"/>
+                          <TextBlock x:Name="BenchmarkStatus" Text="Prêt · ESALT Core doit être actif." Style="{StaticResource Description}" TextWrapping="Wrap"/>
+                          <TextBlock x:Name="BenchmarkResults" Text="Aucune mesure." FontFamily="Consolas" TextWrapping="Wrap" Foreground="#E9EDF7" Margin="0,12,0,0"/>
+                          <TextBlock Text="CPU normalisé sur tous les cœurs. RAM du processus natif. Latence de l’appel NVENC, tampon et cadence de capture ; pas de compteur FPS du jeu. GPU : non mesuré dans cette version." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        </StackPanel>
+                      </Border>
                       <TextBlock Text="L’overlay normal conserve son exclusion de capture habituelle. Le mode développeur ne modifie aucun réglage de capture ni le tampon du replay." Style="{StaticResource Description}" Margin="0,14,0,14"/>
                       <Button Content="Verrouiller le mode développeur" Style="{StaticResource SecondaryButton}" Click="LockDeveloper_Click" HorizontalAlignment="Left"/>
                     </StackPanel>

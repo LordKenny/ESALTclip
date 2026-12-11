@@ -39,6 +39,7 @@ public partial class MainWindow
     private void LockDeveloper_Click(object sender, RoutedEventArgs e)
     {
         _developerUnlocked = false;
+        _benchmarkCancellation?.Cancel();
         if (_developerPreviewActive) CloseClipOverlay();
         SettingsTabs.SelectedItem = DiagnosticsTab;
         DeveloperTab.IsEnabled = false;

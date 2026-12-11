@@ -1058,6 +1058,7 @@ public partial class MainWindow : Window
             return;
         }
         _shutdownInProgress = true;
+        _benchmarkCancellation?.Cancel();
         _demoCancellation?.Cancel();
         _avatarCancellation?.Cancel();
         _demoRenderCancellation?.Cancel();
@@ -1068,6 +1069,7 @@ public partial class MainWindow : Window
 
         try
         {
+            if(_benchmarkTask is not null)try{await _benchmarkTask;}catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
             if(_demoClipTask is not null)try{await _demoClipTask;}catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
             await StopCompressionForShutdownAsync();
             ResetGameDetection();
