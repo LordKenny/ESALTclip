@@ -45,7 +45,7 @@ internal static class DemoClipExporter
         finally{foreach(var p in all)p.Dispose();}
     }
 
-    private static async Task PumpAudioAsync(Stream stream,ProcessAudioTrack audio,CancellationToken token)
+    private static async Task PumpAudioAsync(Stream stream,ProcessAudioTrack audio,CancellationToken token,Action<int> onBytes)
     {
         float[] samples=new float[960*2]; // 20ms stereo at 48kHz
         byte[] bytes=new byte[samples.Length*sizeof(float)];
@@ -59,10 +59,11 @@ internal static class DemoClipExporter
                 audio.Read(samples);
                 Buffer.BlockCopy(samples,0,bytes,0,bytes.Length);
                 await stream.WriteAsync(bytes,token).ConfigureAwait(false);
+                onBytes(bytes.Length);
                 chunk++;
                 var wait=TimeSpan.FromMilliseconds(chunk*20)-elapsed.Elapsed;
                 if(wait>TimeSpan.Zero)await Task.Delay(wait,token).ConfigureAwait(false);
-                else if(wait<TimeSpan.FromSeconds(-2))throw new TimeoutException("L'encodage ne suit pas le rythme audio.");
+                else if(wait<TimeSpan.FromSeconds(-2))throw new TimeoutException("L'écriture audio ne suit pas le rythme.");
             }
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested){}
@@ -88,23 +89,25 @@ internal static class DemoClipExporter
             throw new InvalidOperationException("Durée MP4 inattendue.");
     }
 
-    internal static async Task<double> RecordAsync(DemoSegment segment,string output,Cs2DemoControl control,Action<string> status,CancellationToken token)
+    internal static async Task<DemoCapturedPart> RecordAsync(DemoSegment segment,string stem,Cs2DemoControl control,bool compatibility,Action<string> status,CancellationToken token)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,20348))throw new PlatformNotSupportedException("Audio par processus : Windows build 20348 ou plus récent requis.");
         using var game=Game();
         int pid=game.Id;
         var target=new CaptureTarget("window:cs2","Fenêtre CS2",false,"cs2",game.MainWindowHandle);
         double duration=segment.Duration;
-        double captureDuration=duration+5;
         int fps=60;
-        status("Vérification de l'encodeur et de la fenêtre CS2…");
-        var profile=await VideoEncoder.SelectAsync("auto",fps,"native",23,replay:false,target:target);
+        status(compatibility?"Nouvelle tentative avec conversion vidéo CPU…":"Vérification de l'encodeur et de la fenêtre CS2…");
+        // On retry, keep WGC scoped to this window but avoid the direct hardware-frame path.
+        var profile=await VideoEncoder.SelectAsync(compatibility?"cpu":"auto",fps,"native",23,replay:false,target:target);
         token.ThrowIfCancellationRequested();
         fps=profile.EffectiveFps(fps);
         var audio=new ProcessAudioTrack("cs2",()=>game.HasExited?0:pid);
         using var audioCts=CancellationTokenSource.CreateLinkedTokenSource(token);
         var audioTask=Task.Run(()=>audio.RunAsync(audioCts.Token));
-        string partial=output+".partial";
+        string video=stem+".ts";
+        string pcm=stem+".f32";
+        bool success=false;
         try
         {
             var wait=Stopwatch.StartNew();
@@ -121,19 +124,23 @@ internal static class DemoClipExporter
             {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
             };
-            var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-n","-progress","pipe:1","-stats_period","0.1",
-                "-f","f32le","-ar","48000","-ac","2","-i","pipe:0"};
+            // No audio input pipe. TS is written incrementally and can be
+            // inspected even if a native FFmpeg component crashes on shutdown.
+            var args=new List<string>{"-hide_banner","-loglevel","error","-n","-progress","pipe:1","-stats_period","0.1"};
             args.AddRange(target.VideoMappingArguments(fps,profile.Filter));
             args.AddRange(profile.Arguments(fps,23,false,target));
-            args.AddRange(["-map","0:a:0","-c:a","aac","-b:a","192k","-ar","48000","-ac","2",
-                "-t",captureDuration.ToString("0.000",CultureInfo.InvariantCulture),"-movflags","+faststart","-f","mp4",partial]);
+            args.AddRange(["-an","-g",(fps*2).ToString(CultureInfo.InvariantCulture),
+                "-t",(duration+8).ToString("0.000",CultureInfo.InvariantCulture),
+                "-muxdelay","0","-muxpreload","0","-flush_packets","1","-f","mpegts",video]);
             foreach(var arg in args)psi.ArgumentList.Add(arg);
             audio.ClearBuffer();
-            CaptureDiagnostics.Command("Highlights FFmpeg",psi);
-            using var process=Process.Start(psi)??throw new InvalidOperationException("FFmpeg n'a pas démarré.");
+            CaptureDiagnostics.Command("Highlights video-only FFmpeg",psi);
+            await using var audioFile=new FileStream(pcm,FileMode.CreateNew,FileAccess.Write,FileShare.Read,65536,true);
+            using var process=Process.Start(psi)??throw new DemoVideoCaptureException("FFmpeg n'a pas démarré.");
             var errors=BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
             using var pumpCts=CancellationTokenSource.CreateLinkedTokenSource(token);
-            var pump=PumpAudioAsync(process.StandardInput.BaseStream,audio,pumpCts.Token);
+            long audioBytes=0;
+            var pump=PumpAudioAsync(audioFile,audio,pumpCts.Token,n=>Interlocked.Add(ref audioBytes,n));
             var exited=process.WaitForExitAsync();
             long progressUs=0;
             int encodedFrames=0;
@@ -147,24 +154,25 @@ internal static class DemoClipExporter
                         Volatile.Write(ref encodedFrames,frame);
                 }
             });
-            double trimStart=0;
+            double videoStart=0,audioStart=0;
             var timer=Stopwatch.StartNew();
-            status("Initialisation de la capture vidéo et audio…");
+            status("Initialisation vidéo et audio séparées…");
             try
             {
-                // Wait for real encoded data while the demo remains paused.
                 while(Interlocked.Read(ref progressUs)<150000||Volatile.Read(ref encodedFrames)<5)
                 {
-                    token.ThrowIfCancellationRequested();
-                    control.RequireForeground();
-                    if(exited.IsCompleted)throw new InvalidOperationException("FFmpeg : "+(await errors).Text);
+                    token.ThrowIfCancellationRequested();control.RequireForeground();
+                    if(exited.IsCompleted)throw new DemoVideoCaptureException(ExitDescription(process.ExitCode,(await errors).Text));
                     if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
-                    if(timer.Elapsed>TimeSpan.FromSeconds(10))throw new TimeoutException("L'encodeur ne confirme pas son démarrage.");
+                    if(timer.Elapsed>TimeSpan.FromSeconds(10))throw new DemoVideoCaptureException("L'encodeur ne confirme pas son démarrage.");
                     await Task.Delay(40,token);
                 }
-                trimStart=Interlocked.Read(ref progressUs)/1000000.0;
-                if(trimStart>3.5)throw new InvalidOperationException("Preroll d'encodage trop long.");
-                CaptureDiagnostics.Write($"Highlights: video ready, frames={Volatile.Read(ref encodedFrames)}, preroll={trimStart:0.000}s");
+                // Independent video and PCM clocks: trim each stream at its own
+                // position when playback is triggered. Timing is still estimated.
+                videoStart=Interlocked.Read(ref progressUs)/1000000.0;
+                audioStart=Interlocked.Read(ref audioBytes)/(48000.0*2*sizeof(float));
+                if(videoStart>5||audioStart>8)throw new DemoVideoCaptureException("Preroll d'encodage trop long.");
+                CaptureDiagnostics.Write($"Highlights: video ready frames={Volatile.Read(ref encodedFrames)}, video={videoStart:0.000}s audio={audioStart:0.000}s");
                 var playback=Stopwatch.StartNew();
                 await control.ResumeAsync(token);
                 status($"Enregistrement du highlight ({duration:0.0}s)…");
@@ -172,51 +180,103 @@ internal static class DemoClipExporter
                 {
                     token.ThrowIfCancellationRequested();control.RequireForeground();
                     if(game.HasExited)throw new InvalidOperationException("CS2 fermé.");
-                    if(exited.IsCompleted)throw new InvalidOperationException("FFmpeg arrêté pendant la lecture : "+(await errors).Text);
+                    if(exited.IsCompleted)throw new DemoVideoCaptureException("Capture interrompue : "+ExitDescription(process.ExitCode,(await errors).Text));
                     if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
                     var remaining=TimeSpan.FromSeconds(duration)-playback.Elapsed;
                     if(remaining>TimeSpan.Zero)await Task.Delay(remaining>TimeSpan.FromMilliseconds(100)?TimeSpan.FromMilliseconds(100):remaining,token);
                 }
+                // Only recover video if the end of playback has actually been verified.
                 await control.PauseAsync(segment,token);
                 status("Finalisation de la séquence…");
-                while(!exited.IsCompleted)
+                // Allow a short tail to reach the output; do not keep capturing
+                // five extra seconds while waiting for the automatic muxer stop.
+                var tail=Stopwatch.StartNew();
+                while(!exited.IsCompleted&&tail.Elapsed<TimeSpan.FromSeconds(2)&&
+                    (Interlocked.Read(ref progressUs)/1000000.0<videoStart+duration+0.15||
+                     Interlocked.Read(ref audioBytes)/(48000.0*2*sizeof(float))<audioStart+duration+0.15))
                 {
                     token.ThrowIfCancellationRequested();
-                    if(game.HasExited)throw new InvalidOperationException("CS2 fermé.");
-                    if(pump.IsCompleted)
+                    if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
+                    await Task.Delay(50,token);
+                }
+                if(!exited.IsCompleted)
+                {
+                    try
                     {
-                        // A closed pipe can be normal when FFmpeg is finalizing.
-                        await Task.WhenAny(exited,Task.Delay(1000,token));
-                        if(!exited.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
-                        break;
+                        await process.StandardInput.WriteLineAsync("q");
+                        await process.StandardInput.FlushAsync();
                     }
-                    if(timer.Elapsed.TotalSeconds>duration+20)throw new TimeoutException("Délai d'encodage dépassé.");
-                    await Task.WhenAny(exited,Task.Delay(100,token));
+                    catch(IOException){}
+                    try{await exited.WaitAsync(TimeSpan.FromSeconds(8),token);}
+                    catch(TimeoutException)
+                    {
+                        CaptureDiagnostics.Write("Highlights: video stop timed out; validating flushed TS.");
+                        if(!process.HasExited)process.Kill(true);
+                        await exited;
+                    }
                 }
                 await exited;
-                var error=(await errors).Text;
-                CaptureDiagnostics.Write($"Highlights FFmpeg exit={process.ExitCode}: {error}");
-                if(process.ExitCode!=0||!File.Exists(partial))throw new InvalidOperationException("Export MP4 : "+error);
+                string error=(await errors).Text;
+                CaptureDiagnostics.Write("Highlights video exit: "+ExitDescription(process.ExitCode,error));
             }
             finally
             {
                 pumpCts.Cancel();
                 if(!process.HasExited)process.Kill(true);
                 await process.WaitForExitAsync();
-                try{await pump;}catch(IOException){}catch(OperationCanceledException){}catch(Exception ex){Debug.WriteLine(ex);}
+                try{await pump;}catch(OperationCanceledException) when(pumpCts.IsCancellationRequested){}
                 await errors;
                 await progressTask;
             }
+            await audioFile.FlushAsync(token);
             token.ThrowIfCancellationRequested();
-            await VerifyAsync(partial,captureDuration,token);
-            File.Move(partial,output);
-            return trimStart;
+            long pcmLength=audioFile.Length;
+            await audioFile.DisposeAsync();
+            if(!DemoCaptureValidation.EnoughAudio(pcmLength,audioStart,duration))
+                throw new InvalidOperationException("Piste audio CS2 trop courte.");
+            int frames=await CountVideoFramesAsync(video,token);
+            if(!DemoCaptureValidation.EnoughVideo(frames,fps,videoStart,duration))
+                throw new DemoVideoCaptureException($"Vidéo incomplète : {frames} images, même après récupération du TS.");
+            CaptureDiagnostics.Write($"Highlights: verified segment frames={frames} PCM={pcmLength} bytes; exit={process.ExitCode}");
+            success=true;
+            return new DemoCapturedPart(video,pcm,videoStart,audioStart,duration,fps);
         }
         finally
         {
             audioCts.Cancel();
             try{await audioTask.WaitAsync(TimeSpan.FromSeconds(5));}catch(Exception ex){Debug.WriteLine(ex);}
-            try{File.Delete(partial);}catch(IOException){}catch(UnauthorizedAccessException){}
+            if(!success){DeleteTemp(video);DeleteTemp(pcm);}
         }
     }
+
+    private static void DeleteTemp(string path)
+    {
+        try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    private static string ExitDescription(int code,string error)=>$"code {code} (0x{unchecked((uint)code):X8}) {error}".Trim();
+    private static async Task<int> CountVideoFramesAsync(string file,CancellationToken token)
+    {
+        if(!File.Exists(file)||new FileInfo(file).Length==0)throw new DemoVideoCaptureException("Aucune vidéo TS récupérable.");
+        var psi=new ProcessStartInfo(FFmpegLocator.Find("ffprobe.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        foreach(var arg in new[]{"-v","error","-select_streams","v:0","-count_frames","-show_entries","stream=nb_read_frames","-of","json",file})psi.ArgumentList.Add(arg);
+        using var p=Process.Start(psi)??throw new DemoVideoCaptureException("ffprobe indisponible.");
+        var stdout=BoundedToolOutput.ReadAsync(p.StandardOutput,16384,keepTail:false);
+        var stderr=BoundedToolOutput.ReadAsync(p.StandardError,8192,keepTail:true);
+        try{await p.WaitForExitAsync(token).WaitAsync(TimeSpan.FromMinutes(2));}
+        catch{if(!p.HasExited)p.Kill(true);await p.WaitForExitAsync();await Task.WhenAll(stdout,stderr);throw;}
+        string data=(await stdout).Text,error=(await stderr).Text;
+        CaptureDiagnostics.Write($"Highlights: verify TS exit={p.ExitCode}; {error}");
+        if(p.ExitCode!=0||!string.IsNullOrWhiteSpace(error))throw new DemoVideoCaptureException("Vidéo TS illisible : "+error);
+        try
+        {
+            using var json=JsonDocument.Parse(data);
+            var streams=json.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+            if(streams.Length==1&&streams[0].TryGetProperty("nb_read_frames",out var count)&&int.TryParse(count.GetString(),out int frames))return frames;
+        }
+        catch(JsonException){}
+        throw new DemoVideoCaptureException("Nombre d'images TS non reconnu.");
+    }
 }
+
+internal sealed record DemoCapturedPart(string Video,string Audio,double VideoStart,double AudioStart,double Duration,int Fps);
+internal sealed class DemoVideoCaptureException(string message):InvalidOperationException(message);

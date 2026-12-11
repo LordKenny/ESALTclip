@@ -10,6 +10,10 @@ Assert(result.Length==2,"long gaps cut");
 Assert(result[0].StartTick==64&&result[0].EndTick==576,"first group");
 Assert(result[1].StartTick==1280&&result[1].EndTick==1856,"second group");
 Assert(Math.Abs(result.Sum(p=>p.Duration)-17)<0.001,"total duration");
+Assert(DemoCaptureValidation.EnoughVideo(630,60,0.5,10),"complete video");
+Assert(!DemoCaptureValidation.EnoughVideo(500,60,0.5,10),"truncated video cannot be recovered");
+Assert(DemoCaptureValidation.EnoughAudio(4032000,0.5,10),"complete PCM");
+Assert(!DemoCaptureValidation.EnoughAudio(3000000,0.5,10),"truncated PCM rejected");
 Console.WriteLine("Highlights smoke PASS");
 
 namespace ClipForge.Highlights
