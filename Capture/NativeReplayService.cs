@@ -21,7 +21,6 @@ internal sealed class NativeReplayService
     private CancellationTokenSource? _trackCancellation;
     private Task? _trackMonitor;
     private string[]? _trackNames;
-    private string? _sidecarEncoder;
     private int _audioBitrate;
     private static string PidString(int[] ids) => string.Join(" ",ids);
     private static int[] ResolvePids(CaptureSettings settings,Func<int> automaticGamePid)
@@ -61,7 +60,7 @@ internal sealed class NativeReplayService
     {
         if (settings.SeparateApplicationAudio)
         {
-            _sidecarEncoder=FFmpegLocator.Find("ffmpeg.exe");
+            // FFmpeg is an optional export dependency, never a capture startup dependency.
             _audioBitrate=Math.Clamp(settings.AudioBitrate,64,320);
             var names=GameDetectionRules.TrackNames(settings.AutoDetectGame,settings.TrackedApplications);
             _trackNames=[names.ElementAtOrDefault(0)??"Piste libre 1",names.ElementAtOrDefault(1)??"Piste libre 2",names.ElementAtOrDefault(2)??"Piste libre 3","Microphone"];
@@ -107,9 +106,22 @@ internal sealed class NativeReplayService
             else if(line.StartsWith("RECOVERED",StringComparison.Ordinal)) _recovering=false;
         };
         _process.BeginErrorReadLine();
-        var response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
-        if (response!="READY" || !IsRunning)
-            throw new InvalidOperationException("ESALT Core : " + (LastError.Length == 0 ? "initialisation échouée" : LastError.Trim()));
+        string? response;
+        try { response=await _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+        catch(TimeoutException) { throw new InvalidOperationException("Délai de démarrage ESALT Core dépassé (30 s). "+LastError.Trim()); }
+        if(response!="READY"||!IsRunning)
+        {
+            // Drain the final stderr events after worker exit so the HRESULT
+            // isn't lost in a race with the async error reader.
+            string exit="";
+            if(_process.HasExited)
+            {
+                _process.WaitForExit();
+                exit=$" (code 0x{unchecked((uint)_process.ExitCode):X8})";
+            }
+            throw new InvalidOperationException("Initialisation ESALT Core échouée"+exit+". "+LastError.Trim());
+        }
+        CaptureDiagnostics.Write($"Native worker READY, PID={_process.Id}; DXGI/NVENC; FFmpeg not used for capture.");
         if(settings.SeparateApplicationAudio && settings.GameAudioEnabled)
         {
             _trackCancellation=new CancellationTokenSource();
@@ -167,7 +179,7 @@ internal sealed class NativeReplayService
     }
     private async Task BuildSidecarAsync(string input,string output)
     {
-        var psi=new ProcessStartInfo(_sidecarEncoder!)
+        var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe"))
         {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true
         };
@@ -241,6 +253,7 @@ internal sealed class NativeReplayService
             if (response!="SAVED" || !File.Exists(input)) throw new InvalidOperationException("Export ESALT Core : " + response + " " + LastError);
             if(staging is not null)
             {
+                CaptureDiagnostics.Write("Native capture export: FFmpeg audio-only sidecar (not video capture)");
                 string sidecar=Path.Combine(staging,"tracks.m4a");
                 await BuildSidecarAsync(input,sidecar);
                 File.Move(sidecar,path+".tracks.m4a");

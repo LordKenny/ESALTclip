@@ -164,9 +164,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         var encoder = _replay.ActiveEncoder ?? _videoCaptureService.ActiveEncoder;
-        HomeEncoderName.Text = encoder?.Name ?? "Auto";
-        HomeEncoderDetail.Text = encoder is null ? "Aucun encodeur actif" : encoder.IsSoftware ? "CPU · impact FPS possible" : encoder.Direct ? "H.264 · GPU direct" : "H.264 · transfert mémoire";
-        CaptureEncoderText.Text = encoder?.Description ?? "Aucun encodeur actif (H.264)";
+        HomeEncoderName.Text = _replay.IsNative ? "ESALT Core" : _replay.IsRunning ? "FFmpeg" : encoder?.Name ?? "Auto";
+        HomeEncoderDetail.Text = _replay.IsNative ? "NVENC natif · sans FFmpeg pour la capture" : encoder is null ? "Aucun encodeur actif" : encoder.IsSoftware ? "CPU · impact FPS possible" : encoder.Direct ? "H.264 · GPU direct" : "H.264 · transfert mémoire";
+        CaptureEncoderText.Text = _replay.IsNative ? "ESALT Core · DXGI / NVENC natif" : _replay.IsRunning ? "FFmpeg · "+encoder?.Description : encoder?.Description ?? "Aucun encodeur actif (H.264)";
         HomeReplayDuration.Text = $"{(_replay.IsRunning ? _activeReplaySeconds : _settings.ReplaySeconds)} sec";
         var configuredSource = CaptureSourceComboBox.Items.OfType<CaptureTarget>()
             .FirstOrDefault(source => source.Key == _settings.CaptureSourceKey);
@@ -935,7 +935,7 @@ public partial class MainWindow : Window
             }
             _replay.SetAutomaticGame(session.AutoDetectGame ? _detectedGame?.Pid ?? 0 : 0);
             // A previous native replay must not silently become FFmpeg after a demo.
-            bool nativeOnly=requireNative || (_restoreNativeReplayRequired && session.ExperimentalNativeReplay);
+            bool nativeOnly=requireNative || session.ExperimentalNativeReplay;
             await _replay.StartAsync(session,nativeOnly);
             _activeReplayProfile=session;
             _restoreNativeReplayRequired=false;
@@ -948,7 +948,7 @@ public partial class MainWindow : Window
             string warning = missing.Count == 0 ? "" : " · " + string.Join(", ", missing);
             var encoder = _replay.ActiveEncoder!;
             if (encoder.IsSoftware) warning += " · Encodage CPU : impact FPS possible";
-            if (!string.IsNullOrEmpty(_replay.NativeFallbackReason)) warning += " · Secours FFmpeg : " + _replay.NativeFallbackReason;
+            if (!_replay.IsNative) warning += " · Moteur FFmpeg sélectionné";
             SetReplayStatus($"Replay actif : {_activeReplaySeconds}s | {_activeHotkey} | {encoder.Description}{warning}", missing.Count == 0 && !encoder.IsSoftware ? Brushes.LightGreen : Brushes.Gold);
         }
         catch (Exception ex)
@@ -957,6 +957,7 @@ public partial class MainWindow : Window
             StopVoice();
             RemoveReplayHotkey();
             try { await _replay.StopAsync(); } catch (Exception cleanup) { System.Diagnostics.Debug.WriteLine(cleanup); }
+            CaptureDiagnostics.Write("Replay start failed: "+ex.Message);
             SetReplayStatus($"Erreur : {ex.Message}", Brushes.OrangeRed);
         }
         finally

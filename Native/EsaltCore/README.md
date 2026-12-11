@@ -41,3 +41,6 @@ The worker emits BENCH1 telemetry once per second: cumulative encoded frames, el
 Audio hot path: bulk ring writes, zero-fill and unity-gain memcpy; block reads for WAV/MP4 output instead of per-sample modulo operations. Existing gain, mix and timeline semantics preserved. Tests cover wrapping, gaps, overwritten and future samples.
 
 Replay export now uses an independent compact compressed snapshot copied in at most two spans with rebased GOP metadata. Audio snapshots are taken after releasing the video mutex. Native tests compare wrap and multi-frame GOP snapshots and confirm source mutation cannot change the snapshot. No measured latency reduction claimed until real hardware benchmarks are available. Summary averages are weighted by elapsed time or encoded frame count, with explicit native telemetry coverage.
+
+## 0.6.23 engine selection
+When ESALT Core is checked, native startup is mandatory. Incompatible profiles or initialization failures stop replay with the exact error instead of starting FFmpeg. FFmpeg remains an explicitly selected compatibility engine, and an audio-only sidecar dependency for multitrack exports; it is no longer looked up during native startup. The dashboard identifies the actual active replay engine.

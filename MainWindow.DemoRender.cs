@@ -42,7 +42,7 @@ public partial class MainWindow
         var dimensions=resolution.Split('x');if(dimensions.Length!=2||!int.TryParse(dimensions[0],out int width)||!int.TryParse(dimensions[1],out int height))return;
         if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté. F9 est réservé au pilotage temporaire (tes raccourcis seront restaurés). Lorsque la démo est chargée, ferme la console si elle est ouverte et appuie sur F8 dans CS2. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         bool resumeReplay=_replay.IsRunning;
-        bool resumeNative=_replay.IsNative;
+        bool resumeNative=_replay.IsNative || _activeReplayProfile?.ExperimentalNativeReplay==true;
         var replayProfile=resumeReplay?_activeReplayProfile:null;
         var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
         UpdateReplayControls();

@@ -231,7 +231,9 @@ public sealed class ReplayCaptureService
         ActiveCaptureWindow = target.Key.StartsWith("window:",StringComparison.Ordinal) ? target.Handle : IntPtr.Zero;
         CaptureDiagnostics.Write($"Source={target.Label}; HWND/HMONITOR={target.Handle.ToInt64()}; FPS={fps}; EncoderPreference={settings.Encoder}; MultiTrack={settings.SeparateApplicationAudio}");
         NativeFallbackReason = "";
-        if (settings.ExperimentalNativeReplay || requireNative)
+        bool nativeOnly=NativeReplayPolicy.RequiresNative(settings.ExperimentalNativeReplay,requireNative);
+        CaptureDiagnostics.Write("Replay engine requested: "+(nativeOnly?"ESALT Core (strict)":"FFmpeg (explicit compatibility mode)"));
+        if (nativeOnly)
         {
             string? reason = NativeReplayService.Incompatible(settings,target);
             if (reason is null)
@@ -247,14 +249,16 @@ public sealed class ReplayCaptureService
                 }
                 catch (Exception ex)
                 {
-                    await native.StopAsync();
                     reason = ex.Message;
+                    try { await native.StopAsync(); }
+                    catch(Exception cleanup) { CaptureDiagnostics.Write("Native cleanup: "+cleanup.Message); }
                 }
             }
             NativeFallbackReason = reason ?? "Moteur natif indisponible";
             CaptureDiagnostics.Write("Native replay unavailable: " + NativeFallbackReason);
-            if(requireNative)throw new InvalidOperationException("ESALT Core indisponible : "+NativeFallbackReason+" (aucun secours FFmpeg automatique).");
+            throw new InvalidOperationException("ESALT Core indisponible : "+NativeFallbackReason+" (FFmpeg non démarré). Désactive ESALT Core uniquement si tu souhaites utiliser FFmpeg.");
         }
+        CaptureDiagnostics.Write("Starting FFmpeg replay (compatibility mode explicitly selected)");
         ActiveEncoder = await VideoEncoder.SelectAsync(settings.Encoder, fps, "native", settings.Quality, replay: true, target: target);
 
         fps=ActiveEncoder.EffectiveFps(fps);
