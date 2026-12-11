@@ -25,6 +25,8 @@ type Action struct {
  StartSeconds float64 `json:"startSeconds"`
  EndSeconds float64 `json:"endSeconds"`
  Weapons []string `json:"weapons"`
+ KillTicks []int `json:"killTicks"`
+ TickRate float64 `json:"tickRate"`
 }
 type Result struct { Players []Player `json:"players"`; Actions []Action `json:"actions"` }
 type groupKey struct { id string; serial int }
@@ -50,6 +52,7 @@ func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot 
   g=&Action{PlayerID:id,Round:round,FirstTick:tick,FirstFrame:frame,StartSeconds:seconds,Weapons:[]string{}}
   a.groups[key]=g
  }
+ g.KillTicks=append(g.KillTicks,tick)
  g.Kills++;if headshot{g.Headshots++}
  g.LastTick=tick;g.LastFrame=frame;g.EndSeconds=seconds
  if weapon!=""{found:=false;for _,w:=range g.Weapons{if w==weapon{found=true;break}};if !found{g.Weapons=append(g.Weapons,weapon)}}
@@ -80,7 +83,9 @@ func analyze(f io.Reader)(Result,error){
  })
  if err:=p.ParseToEnd();err!=nil{return Result{},err}
  rememberPlaying()
- return a.result(),nil
+ r:=a.result()
+ for i:=range r.Actions {r.Actions[i].TickRate=p.TickRate()}
+ return r,nil
 }
 func run() error {
  if len(os.Args)!=3{return fmt.Errorf("usage: EsaltDemoParser input.dem output.json")}

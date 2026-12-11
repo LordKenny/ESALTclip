@@ -128,7 +128,7 @@ internal static class DemoClipExporter
             {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true
             };
-            var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-n","-thread_queue_size","128",
+            var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-n",
                 "-f","f32le","-ar","48000","-ac","2","-i","pipe:0"};
             args.AddRange(target.VideoMappingArguments(fps,profile.Filter));
             args.AddRange(profile.Arguments(fps,23,false,target));

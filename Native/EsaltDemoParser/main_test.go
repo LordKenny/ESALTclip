@@ -15,5 +15,6 @@ func TestGroupsByPlayerAndRound(t *testing.T){
  if len(r.Players)!=2||len(r.Actions)!=2{t.Fatalf("unexpected result %+v",r)}
  if r.Actions[0].PlayerID!="1"||r.Actions[0].Kills!=2||r.Actions[0].Headshots!=1||r.Actions[0].LastFrame!=20{t.Fatal(r.Actions[0])}
  if r.Actions[1].PlayerID!="2"||r.Actions[1].Kills!=2{t.Fatal(r.Actions[1])}
+ if len(r.Actions[0].KillTicks)!=2||r.Actions[0].KillTicks[0]!=100||r.Actions[0].KillTicks[1]!=200{t.Fatal(r.Actions[0].KillTicks)}
  if r.Players[0].Kills!=3{t.Fatal(r.Players[0])}
 }

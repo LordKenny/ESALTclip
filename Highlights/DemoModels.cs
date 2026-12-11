@@ -22,6 +22,8 @@ internal sealed class DemoPlayer : INotifyPropertyChanged
 }
 internal sealed record DemoAction(string PlayerId,int Round,int Kills,int Headshots,int FirstTick,int LastTick,int FirstFrame,int LastFrame,double StartSeconds,double EndSeconds,string[] Weapons)
 {
+    public int[] KillTicks { get; init; } = [];
+    public double TickRate { get; init; }
     public string Title => Kills >= 5 ? $"ACE / {Kills}K" : $"{Kills}K";
     public string RoundLabel => $"Round {Round}";
     public string TimeLabel => $"{TimeSpan.FromSeconds(Math.Max(0,StartSeconds)):hh\\:mm\\:ss} – {TimeSpan.FromSeconds(Math.Max(0,EndSeconds)):hh\\:mm\\:ss}";
