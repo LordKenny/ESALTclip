@@ -92,6 +92,8 @@ public partial class MainWindow
 
         var first=target.SampleBenchmark();
         var previous=first;
+        using var gpu=await Task.Run(()=>BenchmarkGpuCounters.TryOpen(first.Pid));
+        EnsureBenchmarkTarget(target,token);
         var intervals=new List<NativeBenchmarkInterval>();
         var timer=Stopwatch.StartNew();
         var started=DateTimeOffset.Now;
@@ -101,12 +103,18 @@ public partial class MainWindow
             EnsureBenchmarkTarget(target,token);
             var current=target.SampleBenchmark();
             var interval=NativeBenchmarkInterval.Between(previous,current,Environment.ProcessorCount);
+            if(gpu is not null)
+            {
+                var reading=await Task.Run(gpu.Read);
+                interval=interval with {GpuEnginePercent=reading.Engine,GpuEncodePercent=reading.VideoEncode};
+            }
             intervals.Add(interval);
             previous=current;
             BenchmarkProgress.Value=Math.Min(95,timer.Elapsed.TotalSeconds/seconds*95);
             BenchmarkStatus.Text=$"Mesures {Math.Min(seconds,(int)timer.Elapsed.TotalSeconds)}/{seconds} s · tu peux rester en jeu.";
             BenchmarkResults.Text=FormatBenchmark(intervals,null,null,null);
         }
+        timer.Stop();
         double? exportMs=null;long? exportBytes=null;string? exportError=null;
         if(testExport)
         {
@@ -136,14 +144,14 @@ public partial class MainWindow
             Version=typeof(MainWindow).Assembly.GetName().Version?.ToString(3),
             Started=started,DurationSeconds=timer.Elapsed.TotalSeconds,
             LogicalProcessors=Environment.ProcessorCount,
-            Source="ESALT Core / DXGI / NVENC",GpuUtilizationMeasured=false,
+            Source="ESALT Core / DXGI / NVENC",GpuUtilizationMeasured=intervals.Any(x=>x.GpuEnginePercent.HasValue),
             ExportMilliseconds=exportMs,ExportBytes=exportBytes,ExportError=exportError,
             Summary=_benchmarkReport,Intervals=intervals
         };
         File.WriteAllText(stem+".json",JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}),Encoding.UTF8);
         File.WriteAllText(stem+".txt",_benchmarkReport,Encoding.UTF8);
-        File.WriteAllLines(stem+".csv",new[]{"seconds,cpu_percent,encoded_fps,encode_ms,last_interval_max_ms,late_frames,rejected_frames,recoveries,desktop_updates,ram_mib,private_mib,ring_mib,ring_seconds"}
-            .Concat(intervals.Select(x=>string.Join(",",new object?[]{x.Seconds,x.CpuPercent,x.EncodedFps,x.EncodeMs,x.MaxEncodeMs,x.LateFrames,x.Rejected,x.Recoveries,x.DesktopUpdates,x.RamMiB,x.PrivateMiB,x.RingMiB,x.RingSeconds}
+        File.WriteAllLines(stem+".csv",new[]{"seconds,cpu_percent,encoded_fps,encode_ms,last_interval_max_ms,late_frames,rejected_frames,recoveries,desktop_updates,ram_mib,private_mib,ring_mib,ring_seconds,gpu_engine_percent,gpu_video_encode_percent"}
+            .Concat(intervals.Select(x=>string.Join(",",new object?[]{x.Seconds,x.CpuPercent,x.EncodedFps,x.EncodeMs,x.MaxEncodeMs,x.LateFrames,x.Rejected,x.Recoveries,x.DesktopUpdates,x.RamMiB,x.PrivateMiB,x.RingMiB,x.RingSeconds,x.GpuEnginePercent,x.GpuEncodePercent}
                 .Select(v=>Convert.ToString(v,CultureInfo.InvariantCulture)??"")))));
         BenchmarkProgress.Value=100;
         BenchmarkStatus.Text="Benchmark terminé · rapports TXT, JSON et CSV enregistrés.";
@@ -183,7 +191,8 @@ public partial class MainWindow
             $"Mises à jour bureau   {Count(x=>x.DesktopUpdates)}",
             $"Tampon maximum        {Number(Maximum(x=>x.RingMiB),"Mio")} / {Number(Maximum(x=>x.RingSeconds),"s")}",
             $"Télémétrie disponible {coverage}/{values.Count} intervalles",
-            $"GPU                   non mesuré",
+            $"GPU moteur moyen/pic  {Number(Average(x=>x.GpuEnginePercent),"%")} / {Number(Maximum(x=>x.GpuEnginePercent),"%")}",
+            $"GPU encodage moy/pic  {Number(Average(x=>x.GpuEncodePercent),"%")} / {Number(Maximum(x=>x.GpuEncodePercent),"%")}",
             $"Export temporaire     {Number(exportMs,"ms")}"+(exportBytes.HasValue?$" / {exportBytes.Value/1048576.0:0.00} Mio":""),
             exportError??"",
             "CPU/RAM du worker uniquement ; cadence encodée ≠ FPS du jeu."

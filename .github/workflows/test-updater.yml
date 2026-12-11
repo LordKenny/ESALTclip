@@ -2,7 +2,7 @@ name: Test portable updater
 
 on:
   push:
-    branches: ['dev/**']
+    branches: ['dev/**', '!dev/release-*']
   pull_request:
     branches: [main]
   workflow_dispatch:

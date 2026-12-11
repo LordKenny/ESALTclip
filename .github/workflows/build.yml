@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/dev/release-') }}
+
 jobs:
   build:
     runs-on: windows-latest
@@ -22,6 +26,12 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - uses: actions/checkout@v6
         with:
           repository: FFmpeg/nv-codec-headers
@@ -41,6 +51,14 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~\AppData\Local\go-build
+          key: ${{ runner.os }}-go-1.25-${{ hashFiles('Native/EsaltDemoParser/go.mod') }}
+          restore-keys: |
+            ${{ runner.os }}-go-1.25-
       - name: Build and test CS2 demo analyzer
         shell: pwsh
         working-directory: Native/EsaltDemoParser
@@ -144,6 +162,12 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: dotnet run --project Tests/MontageSmoke/MontageSmoke.csproj -c Release
       - run: dotnet run --project Tests/GameDetectionSmoke/GameDetectionSmoke.csproj -c Release
@@ -163,6 +187,12 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - name: Build isolated 0.3.8 and 0.3.9 packages
         shell: pwsh
         run: |

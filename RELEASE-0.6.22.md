@@ -7,4 +7,8 @@
 - Rapports locaux TXT, JSON, CSV et copie du résumé.
 - Télémétrie C++ et tests automatiques de validation des compteurs.
 
-Pas de mesure de l'utilisation GPU ni des FPS du jeu dans cette version. Les résultats matériels restent à valider sur une vraie session NVIDIA.
+- Compteurs GPU Windows par processus, moteur le plus occupé et VideoEncode, si disponibles.
+- Optimisation des copies PCM et de l'assemblage audio par blocs.
+
+Pas de mesure des FPS du jeu ni de l'utilisation totale du GPU. Les résultats matériels restent à valider sur une vraie session NVIDIA.
+- CI : cache NuGet/Go et suppression des exécutions redondantes sur les branches release ; les tests bloquants sont conservés.

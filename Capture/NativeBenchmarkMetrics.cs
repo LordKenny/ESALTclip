@@ -28,7 +28,8 @@ internal sealed record NativeProcessSample(long Timestamp,int Pid,long CpuTicks,
     NativeBenchmarkMetrics? Metrics);
 internal sealed record NativeBenchmarkInterval(double Seconds,double CpuPercent,double? EncodedFps,double? EncodeMs,
     double? MaxEncodeMs,ulong? LateFrames,ulong? Rejected,ulong? Recoveries,ulong? DesktopUpdates,
-    double RamMiB,double PrivateMiB,double? RingMiB,double? RingSeconds)
+    double RamMiB,double PrivateMiB,double? RingMiB,double? RingSeconds,
+    double? GpuEnginePercent=null,double? GpuEncodePercent=null)
 {
     internal static NativeBenchmarkInterval Between(NativeProcessSample first,NativeProcessSample last,int logicalProcessors)
     {

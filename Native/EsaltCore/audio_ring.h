@@ -1,11 +1,25 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 // Interleaved signed PCM16 stereo, timeline indexed in 48 kHz sample frames.
 class AudioRing {
     std::vector<int16_t> pcm_;
     int64_t capacity_, end_{};
+    // Split at wrap boundaries, avoiding division for every stereo sample.
+    void write(int64_t start,const int16_t* input,int64_t count,uint32_t volume) {
+        while(count>0) {
+            int64_t at=start%capacity_;
+            int64_t n=std::min(count,capacity_-at);
+            auto* dst=pcm_.data()+size_t(at)*2;
+            if(!input)std::fill_n(dst,size_t(n)*2,int16_t(0));
+            else if(volume==100)std::memcpy(dst,input,size_t(n)*2*sizeof(int16_t));
+            else for(size_t i=0;i<size_t(n)*2;++i)dst[i]=int16_t(int32_t(input[i])*int32_t(volume)/100);
+            if(input)input+=n*2;
+            start+=n;count-=n;
+        }
+    }
 public:
     explicit AudioRing(int64_t capacity):pcm_(size_t(capacity)*2),capacity_(capacity){}
     int64_t end() const {return end_;}
@@ -25,18 +39,28 @@ public:
         if(input)input+=skip*2;
         if(start>end_) {
             int64_t begin=std::max(end_,start-capacity_);
-            for(int64_t i=begin;i<start;++i){auto at=size_t(i%capacity_)*2;pcm_[at]=pcm_[at+1]=0;}
+            write(begin,nullptr,start-begin,100);
         }
         if(count>capacity_) {
             auto excess=count-capacity_;start+=excess;count-=static_cast<uint32_t>(excess);
             if(input)input+=excess*2;
         }
-        for(uint32_t i=0;i<count;++i) {
-            auto at=size_t((start+i)%capacity_)*2;
-            pcm_[at]=input?int16_t(int32_t(input[i*2])*int32_t(volume)/100):0;
-            pcm_[at+1]=input?int16_t(int32_t(input[i*2+1])*int32_t(volume)/100):0;
-        }
+        write(start,input,count,volume);
         end_=start+count;
+    }
+    // Copy an arbitrary timeline range, zero-filling expired and future samples.
+    void copyFrames(int64_t first,uint32_t frames,int16_t* output) const {
+        std::fill_n(output,size_t(frames)*2,int16_t(0));
+        int64_t begin=std::max<int64_t>(first,std::max<int64_t>(0,end_-capacity_));
+        int64_t finish=std::min<int64_t>(first+frames,end_);
+        if(begin>=finish)return;
+        auto* dst=output+size_t(begin-first)*2;
+        while(begin<finish){
+            int64_t at=begin%capacity_;
+            int64_t n=std::min(finish-begin,capacity_-at);
+            std::memcpy(dst,pcm_.data()+size_t(at)*2,size_t(n)*2*sizeof(int16_t));
+            dst+=n*2;begin+=n;
+        }
     }
     int16_t get(int64_t frame,int channel) const {
         if(frame<0 || frame>=end_ || frame<end_-capacity_)return 0;

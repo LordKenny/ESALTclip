@@ -1,7 +1,7 @@
 name: Test montage engine
 on:
   push:
-    branches: ['dev/**', main]
+    branches: ['dev/**', main, '!dev/release-*']
   pull_request:
     branches: [main]
 permissions:

@@ -1242,7 +1242,7 @@
                           <ProgressBar x:Name="BenchmarkProgress" Minimum="0" Maximum="100" Height="7" Margin="0,4,0,10"/>
                           <TextBlock x:Name="BenchmarkStatus" Text="Prêt · ESALT Core doit être actif." Style="{StaticResource Description}" TextWrapping="Wrap"/>
                           <TextBlock x:Name="BenchmarkResults" Text="Aucune mesure." FontFamily="Consolas" TextWrapping="Wrap" Foreground="#E9EDF7" Margin="0,12,0,0"/>
-                          <TextBlock Text="CPU normalisé sur tous les cœurs. RAM du processus natif. Latence de l’appel NVENC, tampon et cadence de capture ; pas de compteur FPS du jeu. GPU : non mesuré dans cette version." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                          <TextBlock Text="CPU normalisé sur tous les cœurs. RAM du processus natif. Latence de l’appel NVENC, tampon et cadence de capture ; pas de compteur FPS du jeu. GPU : moteur le plus occupé du worker et moteur d’encodage, si Windows fournit les compteurs." Style="{StaticResource Description}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         </StackPanel>
                       </Border>
                       <TextBlock Text="L’overlay normal conserve son exclusion de capture habituelle. Le mode développeur ne modifie aucun réglage de capture ni le tampon du replay." Style="{StaticResource Description}" Margin="0,14,0,14"/>

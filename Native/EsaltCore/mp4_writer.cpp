@@ -44,13 +44,23 @@ struct Export {
         std::array<int16_t,2048> pcm{};
         while(audioPos<end) {
             auto n=uint32_t(std::min<uint64_t>(1024,end-audioPos));
-            for(uint32_t i=0;i<n;++i)for(int c=0;c<2;++c) {
-                auto pos=int64_t(audioOffset+first*48000/fps+audioPos+i);
-                if(trackCount){
-                    int32_t sum=0;uint32_t count=0;
-                    for(uint32_t k=0;k<trackCount;++k)if(tracks[k]){sum+=tracks[k]->get(pos,c);++count;}
-                    pcm[i*2+c]=count?int16_t(sum/int32_t(count)):0;
-                }else pcm[i*2+c]=mixStereoSample(system?system->get(pos,c):mic->get(pos,c),mic&&system?mic->get(pos,c):0,system&&mic);
+            auto pos=int64_t(audioOffset+first*48000/fps+audioPos);
+            std::array<int16_t,2048> scratch{};
+            if(trackCount){
+                std::array<int32_t,2048> sums{};
+                uint32_t count=0;
+                for(uint32_t k=0;k<trackCount;++k)if(tracks[k]){
+                    tracks[k]->copyFrames(pos,n,scratch.data());
+                    for(uint32_t i=0;i<n*2;++i)sums[i]+=scratch[i];
+                    ++count;
+                }
+                for(uint32_t i=0;i<n*2;++i)pcm[i]=count?int16_t(sums[i]/int32_t(count)):0;
+            }else{
+                (system?system:mic)->copyFrames(pos,n,pcm.data());
+                if(system&&mic){
+                    mic->copyFrames(pos,n,scratch.data());
+                    for(uint32_t i=0;i<n*2;++i)pcm[i]=mixStereoSample(pcm[i],scratch[i],true);
+                }
             }
             auto time=LONGLONG(audioPos*10000000/48000);
             auto duration=LONGLONG((audioPos+n)*10000000/48000)-time;
@@ -119,7 +129,8 @@ HRESULT esalt_write_track_wav(const wchar_t* path,const AudioRing* track,uint64_
     std::array<int16_t,2048> pcm{};
     for(uint64_t offset=0;ok&&offset<frames;){
         uint32_t n=uint32_t(std::min<uint64_t>(1024,frames-offset));
-        for(uint32_t i=0;i<n;++i)for(int c=0;c<2;++c)pcm[i*2+c]=track?track->get(int64_t(first+offset+i),c):0;
+        if(track)track->copyFrames(int64_t(first+offset),n,pcm.data());
+        else std::fill_n(pcm.data(),size_t(n)*2,int16_t(0));
         ok=put(pcm.data(),n*4);offset+=n;
     }
     CloseHandle(file);
