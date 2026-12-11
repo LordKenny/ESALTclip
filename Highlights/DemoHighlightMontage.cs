@@ -23,6 +23,7 @@ internal static class DemoHighlightMontage
         bool finished=false;
         try
         {
+            CaptureDiagnostics.Write("Highlights: preserve initial demo UI visibility; no demoui commands during rendering.");
             for(int i=0;i<segments.Length;i++)
             {
                 token.ThrowIfCancellationRequested();

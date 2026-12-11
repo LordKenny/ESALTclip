@@ -12,7 +12,7 @@ public partial class MainWindow
     private void DemoRecordHighlight_Click(object sender,RoutedEventArgs e)
     {
         if(_demoRenderCancellation is null||DemoActionsList.SelectedItem is not DemoAction)return;
-        DemoClipStatus.Text="Retourne dans CS2. Une fois la démo chargée et la console fermée, appuie sur F8.";
+        DemoClipStatus.Text="Retourne dans CS2. Démo chargée, console et barre de lecture masquées, appuie sur F8."
     }
     private async Task StartAutomaticHighlightAsync()
     {

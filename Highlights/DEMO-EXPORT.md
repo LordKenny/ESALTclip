@@ -12,3 +12,6 @@ Import again to obtain individual kill ticks and tickrate. Segment planner retai
 
 
 0.6.19: use 2s before each kill and 1.5s after, merge gaps up to 0.25s. Set demo_ui_mode 0 at startup before playdemo and apply demoui false explicitly before and after each seek, rather than toggling without arguments. The effect on the current CS2 UI must be checked in game.
+
+
+0.6.20: preserve the initial hidden demo UI state. Remove both demo_ui_mode and demoui from all seek/retry/render commands; the existing startup configuration alone still requests demo_ui_mode 0. If the panel is visible on initial load, hide it manually before pressing F8. HUD/viewmodel controls and 2s/1.5s margins are unchanged. Verify across multiple segments in CS2.
