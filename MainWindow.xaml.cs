@@ -868,6 +868,12 @@ public partial class MainWindow : Window
         IntPtr lParam,
         ref bool handled)
     {
+        if(msg==WM_HOTKEY&&wParam.ToInt32()==DemoConfirmHotkeyId)
+        {
+            handled=true;
+            _=StartAutomaticHighlightAsync();
+            return IntPtr.Zero;
+        }
         if (msg == WM_HOTKEY &&
             wParam.ToInt32() == ReplayHotkeyId)
         {

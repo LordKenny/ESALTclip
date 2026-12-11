@@ -15,7 +15,41 @@ internal static class Cs2DemoSession
     private static readonly string Journal=Path.Combine(Root,"pending.json");
     private static readonly string Backup=Path.Combine(Root,"video.original");
     private static readonly Regex LibraryPath=new(@"""path""\s+""([^""]+)""",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
-    private sealed record Pending(string VideoPath,string StagedDemo,string SteamRoot,uint Account);
+    private sealed record ConfigBackup(string Name,string Bytes);
+    private sealed record Pending(string VideoPath,string StagedDemo,string SteamRoot,uint Account)
+    {
+        public ConfigBackup[]? ExtraConfigs { get; init; }
+        public string? ControlCfg { get; init; }
+    }
+    private static bool IsExtraConfig(string name)=>Regex.IsMatch(name,@"^cs2_user_(?:keys|convars)[a-zA-Z0-9_]*\.vcfg$");
+    private static ConfigBackup[] SnapshotConfigs(string folder)
+    {
+        return Directory.EnumerateFiles(folder).Where(p=>IsExtraConfig(Path.GetFileName(p))).Select(p=>
+        {
+            if(new FileInfo(p).Length>1024*1024)throw new InvalidOperationException("Configuration CS2 trop volumineuse.");
+            return new ConfigBackup(Path.GetFileName(p),Convert.ToBase64String(File.ReadAllBytes(p)));
+        }).ToArray();
+    }
+    private static void RestoreConfigs(string folder,ConfigBackup[] backups)
+    {
+        var names=new HashSet<string>(backups.Select(b=>b.Name),StringComparer.OrdinalIgnoreCase);
+        foreach(var b in backups)
+        {
+            if(!IsExtraConfig(b.Name))throw new InvalidOperationException("Nom de configuration invalide.");
+            AtomicWrite(Path.Combine(folder,b.Name),Convert.FromBase64String(b.Bytes));
+        }
+        foreach(var p in Directory.EnumerateFiles(folder).Where(p=>IsExtraConfig(Path.GetFileName(p))&&!names.Contains(Path.GetFileName(p))))File.Delete(p);
+    }
+    internal static (string Cfg,string Log) ControlPaths()
+    {
+        var p=JsonSerializer.Deserialize<Pending>(File.ReadAllText(Journal))??throw new InvalidOperationException("Session de démo absente.");
+        if(p.ControlCfg is null)throw new InvalidOperationException("Relance la démo avec le nouveau profil.");
+        string game=GameFolder(p.SteamRoot);
+        if(!Regex.IsMatch(Path.GetFileName(p.ControlCfg),@"^esalt_demo_[a-f0-9]{32}\.cfg$")||
+          !string.Equals(Path.GetDirectoryName(p.ControlCfg),Path.Combine(game,"csgo","cfg"),StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Fichier de pilotage invalide.");
+        return(p.ControlCfg,Path.Combine(game,"csgo","console.log"));
+    }
     internal static bool HasPending=>File.Exists(Journal);
     internal static bool IsGameRunning()
     {
@@ -92,6 +126,10 @@ internal static class Cs2DemoSession
            Regex.IsMatch(Path.GetFileName(p.StagedDemo),@"^esalt_demo_[a-f0-9]{32}\.dem$")&&
            string.Equals(Path.GetDirectoryName(p.StagedDemo),Path.Combine(GameFolder(steam),"csgo"),StringComparison.OrdinalIgnoreCase))
             File.Delete(p.StagedDemo);
+        if(p.ExtraConfigs is not null)RestoreConfigs(Path.GetDirectoryName(p.VideoPath)!,p.ExtraConfigs);
+        string csgo=Path.Combine(GameFolder(steam),"csgo");
+        if(p.ControlCfg is not null&&Regex.IsMatch(Path.GetFileName(p.ControlCfg),@"^esalt_demo_[a-f0-9]{32}\.cfg$")&&
+            string.Equals(Path.GetDirectoryName(p.ControlCfg),Path.Combine(csgo,"cfg"),StringComparison.OrdinalIgnoreCase))File.Delete(p.ControlCfg);
         File.Delete(Journal);File.Delete(Backup);
     }
     internal static async Task RunAsync(string input,int width,int height,Action<string> status,CancellationToken token)
@@ -110,7 +148,9 @@ internal static class Cs2DemoSession
         Directory.CreateDirectory(Root);
         // Persist original bytes and journal before any change, including the demo copy.
         AtomicWrite(Backup,original);
-        AtomicWrite(Journal,JsonSerializer.SerializeToUtf8Bytes(new Pending(video,staged,steam,account)));
+        string cfg=Path.Combine(game,"csgo","cfg",name+".cfg");
+        var extra=SnapshotConfigs(Path.GetDirectoryName(video)!);
+        AtomicWrite(Journal,JsonSerializer.SerializeToUtf8Bytes(new Pending(video,staged,steam,account){ExtraConfigs=extra,ControlCfg=cfg}));
         bool requestedLaunch=false;
         try
         {
@@ -121,8 +161,9 @@ internal static class Cs2DemoSession
             token.ThrowIfCancellationRequested();
             if(IsGameRunning())throw new InvalidOperationException("CS2 a été lancé pendant la préparation. Ferme-le puis restaure le profil.");
             AtomicWrite(video,new UTF8Encoding(false).GetBytes(profile));
+            File.WriteAllText(cfg,"bind F9 \"exec "+name+"\""+Environment.NewLine,new UTF8Encoding(false));
             var psi=new ProcessStartInfo(Path.Combine(steam,"steam.exe")){UseShellExecute=false};
-            foreach(string arg in new[]{"-applaunch","730","-insecure","-sw","-noborder","-w",width.ToString(),"-h",height.ToString(),"-console","+playdemo",name})
+            foreach(string arg in new[]{"-applaunch","730","-insecure","-sw","-noborder","-w",width.ToString(),"-h",height.ToString(),"-console","-condebug","+exec",name,"+playdemo",name})
                 psi.ArgumentList.Add(arg);
             token.ThrowIfCancellationRequested();
             using var launch=Process.Start(psi)??throw new InvalidOperationException("Steam n'a pas démarré.");
