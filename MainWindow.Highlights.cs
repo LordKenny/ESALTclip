@@ -89,7 +89,7 @@ public partial class MainWindow
         if(DemoActionsList is null||DemoActionsHeading is null||DemoExportPlanButton is null)return;
         var actions=SelectedDemoActions();
         DemoActionsList.ItemsSource=actions;
-        DemoActionsHeading.Text=$"{actions.Length} actions · analyse uniquement (rendu vidéo à venir)";
+        DemoActionsHeading.Text=$"{actions.Length} actions · sélectionne un highlight pour l’export MP4 assisté";
         DemoExportPlanButton.IsEnabled=actions.Length>0;
         DemoActionsList.SelectedIndex=actions.Length>0?0:-1;
         UpdateDemoRenderControls();

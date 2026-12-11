@@ -411,7 +411,7 @@ public partial class MainWindow : Window
     private async void RecordButton_Click(
         object sender, RoutedEventArgs e)
     {
-        if (_busy || _replayBusy || _replay.IsRunning || _shutdownInProgress || _closeRequested || _audioTesting)
+        if (_demoRenderCancellation is not null || _demoClipCancellation is not null || _busy || _replayBusy || _replay.IsRunning || _shutdownInProgress || _closeRequested || _audioTesting)
             return;
 
         _busy = true;
@@ -735,7 +735,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (_replayBusy || _savingClip || _recording || _busy || _audioTesting || _shutdownInProgress || _closeRequested)
+            if (_demoRenderCancellation is not null || _demoClipCancellation is not null || _replayBusy || _savingClip || _recording || _busy || _audioTesting || _shutdownInProgress || _closeRequested)
             {
                 SettingsStatusText.Text = "Une opération de capture est en cours. Réessaie après sa fin.";
                 AudioSettingsStatusText.Text = SettingsStatusText.Text;
@@ -886,6 +886,7 @@ public partial class MainWindow : Window
 
     private async Task SetReplayEnabledAsync(bool enabled)
     {
+        if(enabled&&(_demoRenderCancellation is not null||_demoClipCancellation is not null))return;
         if (_replayBusy || _savingClip || _recording || _busy || _shutdownInProgress || _closeRequested || _audioTesting)
             return;
 
@@ -1047,12 +1048,14 @@ public partial class MainWindow : Window
         _demoCancellation?.Cancel();
         _avatarCancellation?.Cancel();
         _demoRenderCancellation?.Cancel();
+        _demoClipCancellation?.Cancel();
         UpdateChristmasSnow();
         _replayMonitor.Stop();
         UpdateReplayControls();
 
         try
         {
+            if(_demoClipTask is not null)try{await _demoClipTask;}catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
             await StopCompressionForShutdownAsync();
             ResetGameDetection();
             CloseClipOverlay();

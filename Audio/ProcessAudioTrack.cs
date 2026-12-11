@@ -11,6 +11,8 @@ public sealed class ProcessAudioTrack
     private readonly AudioBufferPolicy _policy = new();
     private int _generation, _readGeneration;
     private int _connections;
+    private int _connected;
+    internal bool IsConnected => Volatile.Read(ref _connected)!=0;
     internal string DiagnosticSummary => $"Audio piste {ProcessName}: connexions={Volatile.Read(ref _connections)}, sous-alimentations={_policy.Underruns}, octets écartés={_policy.DiscardedBytes}";
 
     public string ProcessName { get; }
@@ -138,6 +140,7 @@ public sealed class ProcessAudioTrack
                     };
 
                 recorder.StartRecording();
+                Volatile.Write(ref _connected,1);
                 Interlocked.Increment(ref _connections);
                 CaptureDiagnostics.Write($"Audio piste {ProcessName}: connectée PID={pid}");
 
@@ -153,6 +156,7 @@ public sealed class ProcessAudioTrack
                 }
                 finally
                 {
+                    Volatile.Write(ref _connected,0);
                     recorder.StopRecording();
                     ClearBuffer();
                     CaptureDiagnostics.Write($"Audio piste {ProcessName}: déconnectée PID={pid}");

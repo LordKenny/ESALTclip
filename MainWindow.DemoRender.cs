@@ -25,6 +25,11 @@ public partial class MainWindow
         DemoStopSessionButton.IsEnabled=active;
         DemoCopySeekButton.IsEnabled=DemoActionsList?.SelectedItem is DemoAction;
         DemoRenderResolution.IsEnabled=!active;
+        if(DemoRecordHighlightButton is not null)
+        {
+            DemoRecordHighlightButton.IsEnabled=active&&_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction&&Cs2DemoSession.IsGameRunning();
+            DemoCancelRecordButton.IsEnabled=_demoClipCancellation is not null;
+        }
     }
     private void DemoActionChanged(object sender,SelectionChangedEventArgs e)=>UpdateDemoRenderControls();
     private async void DemoLaunchCs2_Click(object sender,RoutedEventArgs e)
@@ -42,13 +47,13 @@ public partial class MainWindow
         {
             if(_replay.IsRunning)await SetReplayEnabledAsync(false);
             if(_replay.IsRunning)throw new InvalidOperationException("Impossible d'arrêter le replay actif.");
-            await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>DemoRenderStatus.Text=text,cts.Token);
+            await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>{DemoRenderStatus.Text=text;UpdateDemoRenderControls();},cts.Token);
         }
         catch(OperationCanceledException){DemoRenderStatus.Text="Session annulée. Si CS2 est ouvert, ferme-le puis restaure le profil.";}
         catch(Exception ex){DemoRenderStatus.Text=ex.Message+(Cs2DemoSession.HasPending?" · Sauvegarde conservée ; utilise Restaurer le profil CS2.":"");}
-        finally{_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
+        finally{_demoClipCancellation?.Cancel();_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
     }
-    private void DemoStopSession_Click(object sender,RoutedEventArgs e)=>_demoRenderCancellation?.Cancel();
+    private void DemoStopSession_Click(object sender,RoutedEventArgs e){_demoClipCancellation?.Cancel();_demoRenderCancellation?.Cancel();}
     private void DemoRestoreProfile_Click(object sender,RoutedEventArgs e)
     {
         if(_demoRenderCancellation is not null){DemoRenderStatus.Text="Annule la session active avant de restaurer.";return;}
