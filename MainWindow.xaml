@@ -706,7 +706,7 @@
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <StackPanel Margin="0,0,0,10">
-                <TextBlock x:Name="DemoActionsHeading" Text="Actions détectées · analyse uniquement" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock x:Name="DemoActionsHeading" Text="Actions détectées · génération F8" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <WrapPanel>
                   <ComboBox x:Name="DemoRenderResolution" Width="155" SelectedIndex="1" Margin="0,0,8,6">
                     <ComboBoxItem Content="1280 × 720 (16:9)" Tag="1280x720"/>

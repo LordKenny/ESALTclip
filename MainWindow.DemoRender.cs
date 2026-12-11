@@ -23,7 +23,7 @@ public partial class MainWindow
         bool active=_demoRenderCancellation is not null;
         DemoLaunchButton.IsEnabled=!active&&_demoCancellation is null&&_demoPath is not null;
         DemoStopSessionButton.IsEnabled=active;
-        DemoCopySeekButton.IsEnabled=DemoActionsList?.SelectedItem is DemoAction;
+        DemoCopySeekButton.IsEnabled=_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction;
         DemoRenderResolution.IsEnabled=!active;
         if(DemoRecordHighlightButton is not null)
         {
@@ -40,7 +40,7 @@ public partial class MainWindow
         if(Cs2DemoSession.IsGameRunning()){DemoRenderStatus.Text="Ferme CS2 avant de lancer le profil Highlights.";return;}
         if(DemoRenderResolution.SelectedItem is not ComboBoxItem item||item.Tag is not string resolution)return;
         var dimensions=resolution.Split('x');if(dimensions.Length!=2||!int.TryParse(dimensions[0],out int width)||!int.TryParse(dimensions[1],out int height))return;
-        if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté pour éviter de vider ou mélanger son tampon pendant le changement de résolution. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté. F9 est réservé au pilotage temporaire (tes raccourcis seront restaurés). Lorsque la démo est chargée, ferme la console si elle est ouverte et appuie sur F8 dans CS2. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
         DemoImportButton.IsEnabled=false;UpdateDemoRenderControls();
         bool hotkey=RegisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId,0x4000,0x77);
@@ -65,13 +65,13 @@ public partial class MainWindow
     private void DemoCopySeek_Click(object sender,RoutedEventArgs e)
     {
         if(DemoActionsList.SelectedItem is not DemoAction action)return;
-        // CurrentTime is elapsed demo time; 64 ticks/s is an estimate,
-        // not an assertion that server tick equals demo playback tick.
-        int tick=(int)Math.Clamp(Math.Floor(Math.Max(0,action.StartSeconds-5)*64),0,int.MaxValue);
+        int tick;
+        try{tick=DemoSegmentPlan.Build(action)[0].StartTick;}
+        catch(Exception ex){DemoRenderStatus.Text=ex.Message;return;}
         try
         {
-            Clipboard.SetText($"demo_gototick {tick}; demo_timescale 1; spec_show_xray 0");
-            DemoRenderStatus.Text="Commande copiée (tick estimé). Colle-la dans la console CS2 après chargement de la démo ; sélectionne le joueur en spectateur et vérifie le placement.";
+            Clipboard.SetText($"demo_gototick {tick} 0 1; demo_timescale 1; spec_show_xray 0");
+            DemoRenderStatus.Text="Commande copiée. Colle-la dans la console CS2 après chargement de la démo ; sélectionne le joueur en spectateur et vérifie le placement.";
         }
         catch(Exception ex){DemoRenderStatus.Text=ex.Message;}
     }

@@ -15,7 +15,7 @@ internal static class DemoClipExporter
 {
     [DllImport("user32.dll")]private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]private static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
-    private static bool IsForeground(int pid)
+    internal static bool IsForeground(int pid)
     {
         GetWindowThreadProcessId(GetForegroundWindow(),out uint actual);
         return actual==(uint)pid;
@@ -27,7 +27,7 @@ internal static class DemoClipExporter
             throw new InvalidOperationException("Temps de démo invalide.");
         return Math.Clamp(action.EndSeconds-Math.Max(0,action.StartSeconds-5)+3,3,180);
     }
-    private static Process Game()
+    internal static Process Game()
     {
         var all=Process.GetProcessesByName("cs2");
         Process? selected=null;
@@ -68,7 +68,7 @@ internal static class DemoClipExporter
         catch(OperationCanceledException) when(token.IsCancellationRequested){}
     }
 
-    private static async Task VerifyAsync(string file,double expected,CancellationToken token)
+    internal static async Task VerifyAsync(string file,double expected,CancellationToken token)
     {
         var psi=new ProcessStartInfo(FFmpegLocator.Find("ffprobe.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
         foreach(var arg in new[]{"-v","error","-show_entries","format=duration:stream=codec_type,width,height","-of","json",file})psi.ArgumentList.Add(arg);
@@ -88,13 +88,14 @@ internal static class DemoClipExporter
             throw new InvalidOperationException("Durée MP4 inattendue.");
     }
 
-    internal static async Task<string> RecordAsync(DemoAction action,Action<string> status,CancellationToken token)
+    internal static async Task<double> RecordAsync(DemoSegment segment,string output,Cs2DemoControl control,Action<string> status,CancellationToken token)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,20348))throw new PlatformNotSupportedException("Audio par processus : Windows build 20348 ou plus récent requis.");
         using var game=Game();
         int pid=game.Id;
         var target=new CaptureTarget("window:cs2","Fenêtre CS2",false,"cs2",game.MainWindowHandle);
-        double duration=Duration(action);
+        double duration=segment.Duration;
+        double captureDuration=duration+5;
         int fps=60;
         status("Vérification de l'encodeur et de la fenêtre CS2…");
         var profile=await VideoEncoder.SelectAsync("auto",fps,"native",23,replay:false,target:target);
@@ -103,9 +104,6 @@ internal static class DemoClipExporter
         var audio=new ProcessAudioTrack("cs2",()=>game.HasExited?0:pid);
         using var audioCts=CancellationTokenSource.CreateLinkedTokenSource(token);
         var audioTask=Task.Run(()=>audio.RunAsync(audioCts.Token));
-        string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge");
-        Directory.CreateDirectory(directory);
-        string output=Path.Combine(directory,$"Highlight_CS2_R{action.Round}_{action.Kills}K_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_{Guid.NewGuid():N}.mp4");
         string partial=output+".partial";
         try
         {
@@ -117,23 +115,17 @@ internal static class DemoClipExporter
                     throw new InvalidOperationException("Impossible de connecter l'audio CS2.");
                 await Task.Delay(100,token);
             }
-            // User positions demo/POV manually and resumes at countdown end.
-            for(int i=5;i>0;i--)
-            {
-                status($"Retourne dans CS2 — démarrage dans {i}s. Reprends la démo à zéro.");
-                await Task.Delay(1000,token);
-            }
             if(game.HasExited||!IsForeground(pid))throw new InvalidOperationException("CS2 doit être au premier plan au démarrage.");
             var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe"))
             {
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
             };
-            var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-n",
+            var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-n","-progress","pipe:1","-stats_period","0.1",
                 "-f","f32le","-ar","48000","-ac","2","-i","pipe:0"};
             args.AddRange(target.VideoMappingArguments(fps,profile.Filter));
             args.AddRange(profile.Arguments(fps,23,false,target));
             args.AddRange(["-map","0:a:0","-c:a","aac","-b:a","192k","-ar","48000","-ac","2",
-                "-t",duration.ToString("0.000",CultureInfo.InvariantCulture),"-movflags","+faststart","-f","mp4",partial]);
+                "-t",captureDuration.ToString("0.000",CultureInfo.InvariantCulture),"-movflags","+faststart","-f","mp4",partial]);
             foreach(var arg in args)psi.ArgumentList.Add(arg);
             audio.ClearBuffer();
             using var process=Process.Start(psi)??throw new InvalidOperationException("FFmpeg n'a pas démarré.");
@@ -141,10 +133,34 @@ internal static class DemoClipExporter
             using var pumpCts=CancellationTokenSource.CreateLinkedTokenSource(token);
             var pump=PumpAudioAsync(process.StandardInput.BaseStream,audio,pumpCts.Token);
             var exited=process.WaitForExitAsync();
+            long progressUs=0;
+            var progressTask=Task.Run(async()=>
+            {
+                while(await process.StandardOutput.ReadLineAsync() is { } line)
+                    if(line.StartsWith("out_time_us=",StringComparison.Ordinal)&&long.TryParse(line.AsSpan(12),out long us))
+                        Interlocked.Exchange(ref progressUs,Math.Max(0,us));
+            });
+            double trimStart=0;
             var timer=Stopwatch.StartNew();
             status($"Enregistrement du highlight ({duration:0.0}s)…");
             try
             {
+                // Wait for real encoded data while the demo remains paused.
+                while(Interlocked.Read(ref progressUs)<150000)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if(exited.IsCompleted)throw new InvalidOperationException("FFmpeg : "+(await errors).Text);
+                    if(pump.IsCompleted){await pump;throw new InvalidOperationException("Flux audio arrêté.");}
+                    if(timer.Elapsed>TimeSpan.FromSeconds(10))throw new TimeoutException("L'encodeur ne confirme pas son démarrage.");
+                    await Task.Delay(40,token);
+                }
+                trimStart=Interlocked.Read(ref progressUs)/1000000.0;
+                if(trimStart>3.5)throw new InvalidOperationException("Preroll d'encodage trop long.");
+                var playback=Stopwatch.StartNew();
+                await control.ResumeAsync(token);
+                var remaining=TimeSpan.FromSeconds(duration)-playback.Elapsed;
+                if(remaining>TimeSpan.Zero)await Task.Delay(remaining,token);
+                await control.PauseAsync(segment,token);
                 while(!exited.IsCompleted)
                 {
                     token.ThrowIfCancellationRequested();
@@ -170,11 +186,12 @@ internal static class DemoClipExporter
                 await process.WaitForExitAsync();
                 try{await pump;}catch(IOException){}catch(OperationCanceledException){}catch(Exception ex){Debug.WriteLine(ex);}
                 await errors;
+                await progressTask;
             }
             token.ThrowIfCancellationRequested();
-            await VerifyAsync(partial,duration,token);
+            await VerifyAsync(partial,captureDuration,token);
             File.Move(partial,output);
-            return output;
+            return trimStart;
         }
         finally
         {
