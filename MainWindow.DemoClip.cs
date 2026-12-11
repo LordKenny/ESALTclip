@@ -30,6 +30,7 @@ public partial class MainWindow
                 throw new InvalidOperationException("Pseudo ambigu : sélection automatique impossible.");
             _=Cs2DemoControl.PlayerCommand(player.Name);
             segments=DemoSegmentPlan.Build(action);
+            ClipForge.Helpers.CaptureDiagnostics.Reset("Highlights automatique");
             control=new Cs2DemoControl(game.Id);
         }
         catch(Exception ex){DemoClipStatus.Text=ex.Message;return;}
@@ -53,7 +54,7 @@ public partial class MainWindow
             _audioStudioView?.RefreshAfterCapture();
         }
         catch(OperationCanceledException){DemoClipStatus.Text="Export annulé.";}
-        catch(Exception ex){DemoClipStatus.Text=ex.Message;}
+        catch(Exception ex){ClipForge.Helpers.CaptureDiagnostics.Write("Highlights: "+ex);DemoClipStatus.Text=ex.Message+" · Diagnostic : "+ClipForge.Helpers.CaptureDiagnostics.LogPath;}
     }
     private void DemoCancelRecord_Click(object sender,RoutedEventArgs e)=>_demoClipCancellation?.Cancel();
 }

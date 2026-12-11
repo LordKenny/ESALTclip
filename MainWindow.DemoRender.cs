@@ -43,17 +43,19 @@ public partial class MainWindow
         if(MessageBox.Show(this,"CS2 sera lancé en -insecure pour une démo hors ligne. Les réglages vidéo du compte Steam actif seront sauvegardés puis restaurés après fermeture du jeu. Le replay actif sera arrêté. F9 est réservé au pilotage temporaire (tes raccourcis seront restaurés). Lorsque la démo est chargée, ferme la console si elle est ouverte et appuie sur F8 dans CS2. Continuer ?","ESALT Highlights",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
         DemoImportButton.IsEnabled=false;UpdateDemoRenderControls();
-        bool hotkey=RegisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId,0x4000,0x77);
-        if(!hotkey){_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=true;UpdateDemoRenderControls();DemoRenderStatus.Text="F8 est déjà utilisé. Libère cette touche puis relance.";return;}
+        bool hotkey=false;
         try
         {
             if(_replay.IsRunning)await SetReplayEnabledAsync(false);
             if(_replay.IsRunning)throw new InvalidOperationException("Impossible d'arrêter le replay actif.");
+            RemoveReplayHotkey();
+            hotkey=RegisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId,0x4000,0x77);
+            if(!hotkey)throw new InvalidOperationException("F8 est utilisé par une autre application. Libère cette touche puis relance.");
             await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>{DemoRenderStatus.Text=text+(Cs2DemoSession.IsGameRunning()?" · F8 dans CS2 pour générer le highlight sélectionné.":"");UpdateDemoRenderControls();},cts.Token);
         }
         catch(OperationCanceledException){DemoRenderStatus.Text="Session annulée. Si CS2 est ouvert, ferme-le puis restaure le profil.";}
         catch(Exception ex){DemoRenderStatus.Text=ex.Message+(Cs2DemoSession.HasPending?" · Sauvegarde conservée ; utilise Restaurer le profil CS2.":"");}
-        finally{UnregisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId);_demoClipCancellation?.Cancel();_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
+        finally{if(hotkey)UnregisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId);_demoClipCancellation?.Cancel();_demoRenderCancellation=null;cts.Dispose();DemoImportButton.IsEnabled=_demoCancellation is null;UpdateDemoRenderControls();}
     }
     private void DemoStopSession_Click(object sender,RoutedEventArgs e){_demoClipCancellation?.Cancel();_demoRenderCancellation?.Cancel();}
     private void DemoRestoreProfile_Click(object sender,RoutedEventArgs e)
