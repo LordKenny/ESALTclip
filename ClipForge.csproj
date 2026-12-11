@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>ESALTClip</AssemblyName>
     <Product>ESALT Clip</Product>
-    <Version>0.6.18</Version>
+    <Version>0.6.19</Version>
     <ApplicationIcon>Assets\ESALT.ico</ApplicationIcon>
     <RootNamespace>ClipForge</RootNamespace>
     <Authors>Sofiane</Authors>

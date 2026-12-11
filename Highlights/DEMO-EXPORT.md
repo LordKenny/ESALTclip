@@ -9,3 +9,6 @@ Import again to obtain individual kill ticks and tickrate. Segment planner retai
 
 
 0.6.18: tighter default kill windows (1.5s before, 0.8s after, merge gap at most 0.25s). Clean demo render profile is reapplied after seek and spectator selection: demo_ui_mode 0, death notices only, FPS/TrueView status/telemetry off, viewmodel FOV 68 and offsets 2.5/0/-1.5. Uses native game commands; visual effect depends on CS2, including TrueView's use of recorded player settings. Completion notification uses existing ESALT clip sound and preferences only after verified final MP4, so it cannot contaminate the recording. Alt-Tab is safe during offline assembly and after completion, but not during active game control. The local key/convar backup and restore remain in place.
+
+
+0.6.19: use 2s before each kill and 1.5s after, merge gaps up to 0.25s. Set demo_ui_mode 0 at startup before playdemo and apply demoui false explicitly before and after each seek, rather than toggling without arguments. The effect on the current CS2 UI must be checked in game.

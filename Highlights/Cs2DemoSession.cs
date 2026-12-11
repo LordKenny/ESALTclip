@@ -161,7 +161,7 @@ internal static class Cs2DemoSession
             token.ThrowIfCancellationRequested();
             if(IsGameRunning())throw new InvalidOperationException("CS2 a été lancé pendant la préparation. Ferme-le puis restaure le profil.");
             AtomicWrite(video,new UTF8Encoding(false).GetBytes(profile));
-            File.WriteAllText(cfg,"bind F9 \"exec "+name+"\""+Environment.NewLine,new UTF8Encoding(false));
+            File.WriteAllText(cfg,"bind F9 \"exec "+name+"\"\ndemo_ui_mode 0\n",new UTF8Encoding(false));
             var psi=new ProcessStartInfo(Path.Combine(steam,"steam.exe")){UseShellExecute=false};
             foreach(string arg in new[]{"-applaunch","730","-insecure","-sw","-noborder","-w",width.ToString(),"-h",height.ToString(),"-console","-condebug","+exec",name,"+playdemo",name})
                 psi.ArgumentList.Add(arg);

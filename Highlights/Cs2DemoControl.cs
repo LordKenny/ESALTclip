@@ -53,7 +53,7 @@ internal sealed class Cs2DemoControl
         return "spec_player \""+name+"\"";
     }
     internal const string CleanRenderProfile =
-        "demo_ui_mode 0\ncl_draw_only_deathnotices 1\ncl_showfps 0\ncl_trueview_show_status 0\n"+
+        "demo_ui_mode 0\ndemoui false\ncl_draw_only_deathnotices 1\ncl_showfps 0\ncl_trueview_show_status 0\n"+
         "cl_hud_telemetry_frametime_show 0\ncl_hud_telemetry_ping_show 0\ncl_hud_telemetry_net_misdelivery_show 0\n"+
         "viewmodel_presetpos 1\nviewmodel_fov 68\nviewmodel_offset_x 2.5\nviewmodel_offset_y 0\nviewmodel_offset_z -1.5";
     private long LogLength()
@@ -123,7 +123,7 @@ internal sealed class Cs2DemoControl
         for(int attempt=0;attempt<3;attempt++)
         {
             CaptureDiagnostics.Write($"Highlights: seek {segment.StartTick}, attempt {attempt+1}");
-            await SendAsync("demo_pause\ndemo_gototick "+segment.StartTick+" 0 1",token);
+            await SendAsync("demo_ui_mode 0\ndemoui false\ndemo_pause\ndemo_gototick "+segment.StartTick+" 0 1",token);
             await Task.Delay(1200,token);
             var watch=Stopwatch.StartNew();
             while(watch.Elapsed<TimeSpan.FromSeconds(12))
@@ -134,8 +134,7 @@ internal sealed class Cs2DemoControl
                     await SendAsync("spec_mode 1",token);
                     await Task.Delay(300,token);
                     await SendAsync(PlayerCommand(player)+"\nspec_show_xray 0\ndemo_timescale 1\ndemo_pause",token);
-                    // Apply after each seek and spectator change; idempotent values,
-                    // not the demoui toggle (which could reopen the panel).
+                    // Reapply explicit hide after each seek; no argumentless toggle.
                     await SendAsync(CleanRenderProfile,token);
                     await Task.Delay(400,token);
                     int verified=await TickAsync(token);
