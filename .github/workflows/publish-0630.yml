@@ -1,0 +1,62 @@
+name: Publish validated ESALT Clip 0.6.30
+on:
+  push:
+    branches: ['dev/publish-0.6.30']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-esalt-0630
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev/publish-0.6.30'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VALIDATED_SHA: 6e2516ab5001986bfce8bd87ee1a6fd55fba1349
+    steps:
+      - name: Confirm successful source build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = gh api "repos/$env:GH_REPO/actions/runs/49239902762" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne $env:VALIDATED_SHA -or $run.conclusion -ne 'success') { throw 'Source build not validated' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESALTClip-win-x64
+          path: package
+          run-id: 49239902762
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESALTClip-Setup-win-x64
+          path: package
+          run-id: 49239902762
+          github-token: ${{ github.token }}
+      - name: Publish tested packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('ESALTClip-win-x64.zip','ESALTClip-Setup-win-x64.exe')) {
+            $expected = ((Get-Content "package/$file.sha256" -Raw).Trim() -split '\s+')[0]
+            $actual = (Get-FileHash "package/$file" -Algorithm SHA256).Hash
+            if ($actual -ine $expected) { throw "Checksum mismatch: $file" }
+          }
+          gh release view v0.6.30 --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release v0.6.30 already exists; not overwriting' }
+          @'
+          ## Highlight Maker
+          - Nouveau rendu graphique du killfeed empile, adapte du generateur open source de ChetdeJong.
+          - Couleurs CT/T, icones et police locales, bordure rouge, assists et marqueurs speciaux.
+          - Importer les ressources ZIP autorisees dans Highlights, puis reimporter la demo.
+          - Retour au killfeed natif si la preparation graphique echoue.
+          - Curseur exclu de la capture et session CS2 reutilisable entre joueurs et highlights.
+          
+          Build #109 et tests automatises valides. Rendu visuel CS2 a verifier en jeu.
+          '@ | Set-Content release-notes.md -Encoding utf8
+          gh release create v0.6.30 package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$env:VALIDATED_SHA" --title "ESALT Clip 0.6.30 - Killfeed Engine" --notes-file release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
