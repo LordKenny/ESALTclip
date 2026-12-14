@@ -57,7 +57,7 @@ internal static class Cs2DemoSession
         try{return list.Length>0;}finally{foreach(var p in list)p.Dispose();}
     }
 
-    private static (string Root,uint Account) Steam()
+    internal static (string Root,uint Account) Steam()
     {
         string? path=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;
         if(string.IsNullOrWhiteSpace(path))path=Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam","InstallPath",null) as string;
@@ -67,7 +67,7 @@ internal static class Cs2DemoSession
         if(account==0)throw new InvalidOperationException("Connecte-toi à Steam avant de lancer une démo.");
         return(Path.GetFullPath(path),account);
     }
-    private static string GameFolder(string steam)
+    internal static string GameFolder(string steam)
     {
         var libraries=new List<string>{steam};
         string file=Path.Combine(steam,"steamapps","libraryfolders.vdf");

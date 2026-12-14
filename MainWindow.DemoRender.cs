@@ -46,7 +46,7 @@ public partial class MainWindow
         var replayProfile=resumeReplay?_activeReplayProfile:null;
         var cts=new CancellationTokenSource();_demoRenderCancellation=cts;
         UpdateReplayControls();
-        DemoImportButton.IsEnabled=false;UpdateDemoRenderControls();
+        DemoImportButton.IsEnabled=false;DemoSteamImportButton.IsEnabled=false;UpdateDemoRenderControls();
         bool hotkey=false;
         try
         {
@@ -71,7 +71,7 @@ public partial class MainWindow
             }
             _demoRenderCancellation=null;
             cts.Dispose();
-            DemoImportButton.IsEnabled=_demoCancellation is null;
+            DemoImportButton.IsEnabled=_demoCancellation is null;DemoSteamImportButton.IsEnabled=_demoCancellation is null;
             UpdateDemoRenderControls();
             UpdateReplayControls();
             if(resumeReplay&&!_shutdownInProgress&&!_closeRequested&&!_replay.IsRunning)

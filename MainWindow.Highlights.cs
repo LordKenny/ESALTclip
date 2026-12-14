@@ -24,6 +24,20 @@ public partial class MainWindow
         if(_demoCancellation is not null||_demoRenderCancellation is not null)return;
         var dialog=new Microsoft.Win32.OpenFileDialog { Filter="Démos CS2 (*.dem)|*.dem",CheckFileExists=true };
         if(dialog.ShowDialog(this)!=true)return;
+        await ImportDemoAsync(dialog.FileName,null);
+    }
+
+    private async void DemoSteamImport_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoCancellation is not null||_demoRenderCancellation is not null)return;
+        string code=DemoShareCodeText.Text.Trim();
+        if(!SteamDemoImport.ValidCode(code)){DemoStatusText.Text="Code de partage CSGO invalide.";return;}
+        if(Cs2DemoSession.IsGameRunning()){DemoStatusText.Text="Ferme CS2 avant de lancer cet import Steam.";return;}
+        await ImportDemoAsync(null,code);
+    }
+
+    private async Task ImportDemoAsync(string? localPath,string? shareCode)
+    {
         _avatarCancellation?.Cancel();
         var cancellation=new CancellationTokenSource();
         _demoCancellation=cancellation;
@@ -32,14 +46,15 @@ public partial class MainWindow
         DemoPlayerCombo.ItemsSource=null;DemoActionsList.ItemsSource=null;
         DemoPlayerCombo.IsEnabled=false;DemoExportPlanButton.IsEnabled=false;
         UpdateDemoRenderControls();
-        DemoImportButton.IsEnabled=false;DemoCancelButton.IsEnabled=true;
+        DemoImportButton.IsEnabled=false;DemoSteamImportButton.IsEnabled=false;DemoCancelButton.IsEnabled=true;
         DemoStatusText.Text="Analyse locale en cours…";
         DemoActionsHeading.Text="Actions détectées · analyse uniquement";
         try
         {
             string exe=Path.Combine(AppContext.BaseDirectory,"Highlights","EsaltDemoParser.exe");
             if(!File.Exists(exe))throw new FileNotFoundException("Analyseur de démos absent. Utilise le package complet ESALT Clip.");
-            string input=dialog.FileName;
+            string input=localPath??await SteamDemoImport.FetchAsync(shareCode!,message=>DemoStatusText.Text=message,cancellation.Token);
+            DemoStatusText.Text="Analyse locale en cours…";
             if(new FileInfo(input).Length>4L*1024*1024*1024)throw new InvalidOperationException("Démo trop volumineuse (limite 4 Gio).");
             string output=Path.Combine(Path.GetTempPath(),"esalt-demo-"+Guid.NewGuid().ToString("N")+".json");
             try
@@ -74,7 +89,7 @@ public partial class MainWindow
         finally
         {
             _demoCancellation=null;cancellation.Dispose();
-            DemoImportButton.IsEnabled=true;DemoCancelButton.IsEnabled=false;
+            DemoImportButton.IsEnabled=true;DemoSteamImportButton.IsEnabled=true;DemoCancelButton.IsEnabled=false;
             UpdateDemoRenderControls();
         }
     }
