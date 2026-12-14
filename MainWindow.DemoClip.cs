@@ -20,6 +20,7 @@ public partial class MainWindow
            DemoActionsList.SelectedItem is not DemoAction action||
            DemoPlayerCombo.SelectedItem is not DemoPlayer player)return;
         if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting||_shutdownInProgress||_closeRequested)return;
+        bool useStackedFeed=DemoStackedFeedCheckBox.IsChecked==true;
         DemoSegment[] segments;
         Cs2DemoControl control;
         try
@@ -37,7 +38,7 @@ public partial class MainWindow
         catch(Exception ex){DemoClipStatus.Text=ex.Message;return;}
         var cts=CancellationTokenSource.CreateLinkedTokenSource(_demoRenderCancellation.Token);
         _demoClipCancellation=cts;UpdateDemoRenderControls();
-        var task=RunAutomaticHighlightAsync(action,player,segments,control,cts.Token);_demoClipTask=task;
+        var task=RunAutomaticHighlightAsync(action,player,segments,control,useStackedFeed,cts.Token);_demoClipTask=task;
         try{await task;}
         finally
         {
@@ -45,11 +46,11 @@ public partial class MainWindow
             UpdateDemoRenderControls();
         }
     }
-    private async Task RunAutomaticHighlightAsync(DemoAction action,DemoPlayer player,DemoSegment[] segments,Cs2DemoControl control,CancellationToken token)
+    private async Task RunAutomaticHighlightAsync(DemoAction action,DemoPlayer player,DemoSegment[] segments,Cs2DemoControl control,bool useStackedFeed,CancellationToken token)
     {
         try
         {
-            string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,text=>DemoClipStatus.Text=text,token);
+            string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,useStackedFeed,text=>DemoClipStatus.Text=text,token);
             DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output)+" · Session conservée : Alt-Tab, choisis un autre joueur ou highlight, puis F8.";
             PlayNotificationSound();
             RefreshDashboard();
@@ -57,6 +58,13 @@ public partial class MainWindow
         }
         catch(OperationCanceledException){DemoClipStatus.Text="Export annulé. Session CS2 conservée : sélectionne une autre action puis F8." ;}
         catch(Exception ex){ClipForge.Helpers.CaptureDiagnostics.Write("Highlights: "+ex);DemoClipStatus.Text=ex.Message+" · Diagnostic : "+ClipForge.Helpers.CaptureDiagnostics.LogPath;}
+    }
+    private void DemoImportKillfeed_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoClipCancellation is not null)return;
+        var dialog=new Microsoft.Win32.OpenFileDialog{Title="Sélectionner le ZIP des ressources du générateur CS2",Filter="Archives ZIP (*.zip)|*.zip",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=true)return;
+        try{DemoKillfeedAssets.Import(dialog.FileName);DemoKillfeedStatus.Text="Ressources locales installées. Réimporte ta démo pour le killfeed empilé.";}catch(Exception ex){DemoKillfeedStatus.Text=ex.Message;}
     }
     private void DemoCancelRecord_Click(object sender,RoutedEventArgs e)=>_demoClipCancellation?.Cancel();
 }

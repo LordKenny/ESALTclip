@@ -9,7 +9,7 @@ namespace ClipForge.Highlights;
 internal static class DemoHighlightMontage
 {
     private static string Seconds(double value)=>value.ToString("0.000000",CultureInfo.InvariantCulture);
-    internal static async Task<string> RenderAsync(DemoAction action,string player,DemoSegment[] segments,Cs2DemoControl control,Action<string> status,CancellationToken token)
+    internal static async Task<string> RenderAsync(DemoAction action,string player,DemoSegment[] segments,Cs2DemoControl control,bool useStackedFeed,Action<string> status,CancellationToken token)
     {
         string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"ClipForge");
         Directory.CreateDirectory(directory);
@@ -21,8 +21,15 @@ internal static class DemoHighlightMontage
         string pending=Path.Combine(work,"montage.mp4");
         var parts=new List<DemoCapturedPart>();
         bool finished=false;
+        IReadOnlyList<KillfeedRow> feed=[];
         try
         {
+            if(useStackedFeed)
+            {
+                try { status("Préparation du killfeed CS2…"); feed=await DemoKillfeedRenderer.PrepareAsync(action,segments,work,token); }
+                catch(OperationCanceledException){throw;}
+                catch(Exception ex){CaptureDiagnostics.Write("Killfeed: native fallback: "+ex.Message);status("Killfeed natif : "+ex.Message);}
+            }
             CaptureDiagnostics.Write("Highlights: preserve initial demo UI visibility; no demoui commands during rendering.");
             for(int i=0;i<segments.Length;i++)
             {
@@ -37,7 +44,7 @@ internal static class DemoHighlightMontage
                     try
                     {
                         status($"Séquence {i+1}/{segments.Length} : déplacement automatique au tick {segment.StartTick}…");
-                        await control.SeekAsync(segment,player,token);
+                        await control.SeekAsync(segment,player,feed.Count>0,token);
                         var part=await DemoClipExporter.RecordAsync(segment,stem,control,compatibility,
                             text=>status($"Séquence {i+1}/{segments.Length} · {text}"),token);
                         parts.Add(part);
@@ -59,7 +66,7 @@ internal static class DemoHighlightMontage
                 }
             }
             status("Captures terminées : tu peux Alt-Tab. Assemblage MP4…");
-            await AssembleAsync(parts,pending,token);
+            await AssembleAsync(parts,pending,feed,token);
             await DemoClipExporter.VerifyAsync(pending,segments.Sum(s=>s.Duration),token);
             token.ThrowIfCancellationRequested();File.Move(pending,output);finished=true;return output;
         }
@@ -73,17 +80,20 @@ internal static class DemoHighlightMontage
         }
         finally
         {
+            if(feed.Count>0&&control.Foreground())
+                try{await control.RestoreDeathnoticesAsync(CancellationToken.None);}catch(Exception ex){CaptureDiagnostics.Write("Killfeed restore: "+ex.Message);}
             if(finished||parts.Count==0||token.IsCancellationRequested)
                 try{Directory.Delete(work,true);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
 
-    private static async Task AssembleAsync(List<DemoCapturedPart> parts,string pending,CancellationToken token)
+    private static async Task AssembleAsync(List<DemoCapturedPart> parts,string pending,IReadOnlyList<KillfeedRow> feed,CancellationToken token)
     {
         var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
         var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-xerror","-n"};
         foreach(var part in parts)
             args.AddRange(["-i",part.Video,"-f","f32le","-ar","48000","-ac","2","-i",part.Audio]);
+        foreach(var row in feed)args.AddRange(["-i",row.Png]);
         var filters=new List<string>();
         for(int i=0;i<parts.Count;i++)
         {
@@ -91,7 +101,21 @@ internal static class DemoHighlightMontage
             filters.Add($"[{i*2}:v:0]setpts=PTS-STARTPTS,trim=start={videoStart}:duration={duration},setpts=PTS-STARTPTS,format=yuv420p[v{i}]");
             filters.Add($"[{i*2+1}:a:0]atrim=start={audioStart}:duration={duration},asetpts=PTS-STARTPTS[a{i}]");
         }
-        filters.Add(string.Concat(Enumerable.Range(0,parts.Count).Select(i=>$"[v{i}][a{i}]"))+$"concat=n={parts.Count}:v=1:a=1[v][a]");
+        filters.Add(string.Concat(Enumerable.Range(0,parts.Count).Select(i=>$"[v{i}][a{i}]"))+$"concat=n={parts.Count}:v=1:a=1[{(feed.Count==0?"v":"joined")}][a]");
+        if(feed.Count>0)
+        {
+            var size=await DemoKillfeedRenderer.VideoSizeAsync(parts[0].Video,token);
+            string previous="joined";
+            for(int i=0;i<feed.Count;i++)
+            {
+                int height=Math.Max(2,(int)Math.Round(44*size.Height/1080.0));
+                int y=(int)Math.Round((18+40*i)*size.Height/1080.0);
+                string next=i==feed.Count-1?"v":"stack"+i;
+                filters.Add($"[{parts.Count*2+i}:v]scale={size.Width}:{height},format=rgba[notice{i}]");
+                filters.Add($"[{previous}][notice{i}]overlay=0:{y}:eof_action=repeat:enable='gte(t,{Seconds(feed[i].Start)})'[{next}]");
+                previous=next;
+            }
+        }
         args.AddRange(["-filter_complex",string.Join(";",filters),"-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",pending]);
         foreach(string arg in args)psi.ArgumentList.Add(arg);
         CaptureDiagnostics.Command("Highlights offline montage",psi);

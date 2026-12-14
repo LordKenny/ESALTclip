@@ -20,8 +20,10 @@ internal sealed class DemoPlayer : INotifyPropertyChanged
     }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
+internal sealed record DemoKillNotice(int Tick,string Attacker,string Victim,string Weapon,string AttackerSide,string VictimSide,bool Headshot,bool Blind,bool NoScope,bool Smoke,bool Penetrate,string Assister,string AssisterSide,bool FlashAssist);
 internal sealed record DemoAction(string PlayerId,int Round,int Kills,int Headshots,int FirstTick,int LastTick,int FirstFrame,int LastFrame,double StartSeconds,double EndSeconds,string[] Weapons)
 {
+    public DemoKillNotice[] KillNotices { get; init; } = [];
     public int[] KillTicks { get; init; } = [];
     public double TickRate { get; init; }
     public string Title => Kills >= 5 ? $"ACE / {Kills}K" : $"{Kills}K";

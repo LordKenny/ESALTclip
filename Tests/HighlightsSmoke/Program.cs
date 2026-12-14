@@ -29,6 +29,9 @@ foreach(var bad in new[]{"http://replay403.valve.net.evil.example/730/a.dem.bz2"
 Assert(ValveReplayUrl.Redirect(http,new Uri("/730/b.dem.bz2",UriKind.Relative)).AbsolutePath=="/730/b.dem.bz2","safe redirect");
 try{ValveReplayUrl.Redirect(http,new Uri("https://example.com/730/a.dem.bz2"));throw new Exception("redirect accepted");}catch(InvalidOperationException){}
 try{ValveReplayUrl.Redirect(https,http);throw new Exception("downgrade accepted");}catch(InvalidOperationException){}
+Assert(Math.Abs(DemoKillfeedTiming.Start(256,result)-2)<0.001,"first kill timestamp");
+Assert(Math.Abs(DemoKillfeedTiming.Start(1472,result)-8.5)<0.001,"kill timestamp after cut");
+try{DemoKillfeedTiming.Start(900,result);throw new Exception("outside montage accepted");}catch(InvalidOperationException){}
 Console.WriteLine("Highlights smoke PASS");
 
 namespace ClipForge.Highlights

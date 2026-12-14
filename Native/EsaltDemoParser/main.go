@@ -14,6 +14,22 @@ import (
 )
 
 type Player struct { ID string `json:"id"`; Name string `json:"name"`; Kills int `json:"kills"` }
+type KillNotice struct {
+ Tick int `json:"tick"`
+ Attacker string `json:"attacker"`
+ Victim string `json:"victim"`
+ Weapon string `json:"weapon"`
+ AttackerSide string `json:"attackerSide"`
+ VictimSide string `json:"victimSide"`
+ Headshot bool `json:"headshot"`
+ Blind bool `json:"blind"`
+ NoScope bool `json:"noscope"`
+ Smoke bool `json:"smoke"`
+ Penetrate bool `json:"penetrate"`
+ Assister string `json:"assister"`
+ AssisterSide string `json:"assisterSide"`
+ FlashAssist bool `json:"flashAssist"`
+}
 type Action struct {
  PlayerID string `json:"playerId"`
  Round int `json:"round"`
@@ -27,6 +43,7 @@ type Action struct {
  EndSeconds float64 `json:"endSeconds"`
  Weapons []string `json:"weapons"`
  KillTicks []int `json:"killTicks"`
+ KillNotices []KillNotice `json:"killNotices"`
  TickRate float64 `json:"tickRate"`
 }
 type Result struct { Players []Player `json:"players"`; Actions []Action `json:"actions"` }
@@ -43,7 +60,7 @@ func (a *analyzer) remember(p *common.Player) string {
  if p.Name!=""{a.players[id].Name=p.Name}
  return id
 }
-func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot bool,weapon string){
+func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot bool,weapon string,notices ...KillNotice){
  if id==""||a.players[id]==nil||tick<0||frame<0||seconds<0{return}
  a.players[id].Kills++
  key:=groupKey{id,a.serial}
@@ -54,6 +71,7 @@ func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot 
   a.groups[key]=g
  }
  g.KillTicks=append(g.KillTicks,tick)
+ if len(notices)>0 { g.KillNotices=append(g.KillNotices,notices[0]) }
  g.Kills++;if headshot{g.Headshots++}
  g.LastTick=tick;g.LastFrame=frame;g.EndSeconds=seconds
  if weapon!=""{found:=false;for _,w:=range g.Weapons{if w==weapon{found=true;break}};if !found{g.Weapons=append(g.Weapons,weapon)}}
@@ -65,6 +83,11 @@ func (a *analyzer) result() Result {
  sort.Slice(r.Players,func(i,j int)bool{return r.Players[i].ID<r.Players[j].ID})
  sort.Slice(r.Actions,func(i,j int)bool{if r.Actions[i].FirstFrame==r.Actions[j].FirstFrame{return r.Actions[i].PlayerID<r.Actions[j].PlayerID};return r.Actions[i].FirstFrame<r.Actions[j].FirstFrame})
  return r
+}
+func side(p *common.Player) string {
+ if p!=nil && p.Team==common.TeamCounterTerrorists{return "CT"}
+ if p!=nil && p.Team==common.TeamTerrorists{return "T"}
+ return ""
 }
 func analyze(f io.Reader)(Result,error){
  p:=dem.NewParser(f);defer p.Close()
@@ -80,7 +103,9 @@ func analyze(f io.Reader)(Result,error){
   if e.Victim.Team!=common.TeamTerrorists&&e.Victim.Team!=common.TeamCounterTerrorists{return}
   id:=a.remember(e.Killer);a.remember(e.Victim)
   weapon:="";if e.Weapon!=nil{weapon=e.Weapon.String()}
-  a.kill(id,gs.TotalRoundsPlayed()+1,gs.IngameTick(),p.CurrentFrame(),p.CurrentTime().Seconds(),e.IsHeadshot,weapon)
+  notice:=KillNotice{Tick:gs.IngameTick(),Attacker:e.Killer.Name,Victim:e.Victim.Name,Weapon:weapon,AttackerSide:side(e.Killer),VictimSide:side(e.Victim),Headshot:e.IsHeadshot,Blind:e.AttackerBlind,NoScope:e.NoScope,Smoke:e.ThroughSmoke,Penetrate:e.PenetratedObjects>0,FlashAssist:e.AssistedFlash}
+  if e.Assister!=nil {notice.Assister=e.Assister.Name;notice.AssisterSide=side(e.Assister)}
+  a.kill(id,gs.TotalRoundsPlayed()+1,gs.IngameTick(),p.CurrentFrame(),p.CurrentTime().Seconds(),e.IsHeadshot,weapon,notice)
  })
  if err:=p.ParseToEnd();err!=nil{return Result{},err}
  rememberPlaying()

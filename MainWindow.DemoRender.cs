@@ -27,6 +27,8 @@ public partial class MainWindow
         DemoRenderResolution.IsEnabled=!active;
         if(DemoPlayerCombo is not null)DemoPlayerCombo.IsEnabled=_demoClipCancellation is null&&_demoResult?.Players.Length>0;
         if(DemoActionsList is not null)DemoActionsList.IsEnabled=_demoClipCancellation is null;
+        if(DemoStackedFeedCheckBox is not null)DemoStackedFeedCheckBox.IsEnabled=_demoClipCancellation is null;
+        if(DemoImportKillfeedButton is not null)DemoImportKillfeedButton.IsEnabled=_demoClipCancellation is null;
         if(DemoRecordHighlightButton is not null)
         {
             DemoRecordHighlightButton.IsEnabled=active&&_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction&&Cs2DemoSession.IsGameRunning();

@@ -726,6 +726,11 @@
                   <Button x:Name="DemoStopSessionButton" Content="Terminer la session CS2" Style="{StaticResource SecondaryButton}" Click="DemoStopSession_Click" IsEnabled="False" Margin="0,0,8,6"/>
                   <Button Content="Restaurer le profil CS2" Style="{StaticResource SecondaryButton}" Click="DemoRestoreProfile_Click" Margin="0,0,0,6"/>
                 </WrapPanel>
+                <WrapPanel Margin="0,3,0,3">
+                  <CheckBox x:Name="DemoStackedFeedCheckBox" Content="Killfeed CS2 empilé à l’export" IsChecked="True" Foreground="#E9EDF7" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <Button x:Name="DemoImportKillfeedButton" Content="Importer les ressources killfeed (ZIP)" Style="{StaticResource SecondaryButton}" Click="DemoImportKillfeed_Click"/>
+                </WrapPanel>
+                <TextBlock x:Name="DemoKillfeedStatus" Text="Ressources locales requises pour le killfeed empilé. Sinon, ESALT conserve le vrai killfeed CS2." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11"/>
                 <TextBlock x:Name="DemoClipStatus" Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,5"/>
                 <TextBlock x:Name="DemoRenderStatus" Text="Aperçu de rendu hors ligne : -insecure, profil vidéo temporaire. F8 dans CS2 une fois la démo chargée : génération automatique (expérimentale)." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11"/>
               </StackPanel>

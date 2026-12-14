@@ -1,0 +1,3 @@
+## Killfeed empilé
+
+Télécharger le ZIP source du générateur CS2 (https://github.com/ChetdeJong/cs2-killfeed-generator), si les droits d'utilisation des ressources le permettent. Dans Highlights, choisir Importer les ressources killfeed (ZIP), puis réimporter la démo. Le rendu utilise WebView2 déjà présent dans ESALT, sans requête réseau. Les notifications ne sont masquées dans le jeu qu'une fois toutes les lignes PNG transparentes validées. Sans ressources ou en cas d'échec de préparation, le killfeed natif est conservé. Les couteaux sont représentés par le couteau générique de l'équipe lorsque l'analyseur ne distingue pas le modèle. Le marqueur de kill en l'air n'est pas encore exposé par l'analyseur utilisé.
