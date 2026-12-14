@@ -25,6 +25,8 @@ public partial class MainWindow
         DemoStopSessionButton.IsEnabled=active;
         DemoCopySeekButton.IsEnabled=_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction;
         DemoRenderResolution.IsEnabled=!active;
+        if(DemoPlayerCombo is not null)DemoPlayerCombo.IsEnabled=_demoClipCancellation is null&&_demoResult?.Players.Length>0;
+        if(DemoActionsList is not null)DemoActionsList.IsEnabled=_demoClipCancellation is null;
         if(DemoRecordHighlightButton is not null)
         {
             DemoRecordHighlightButton.IsEnabled=active&&_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction&&Cs2DemoSession.IsGameRunning();
@@ -55,7 +57,7 @@ public partial class MainWindow
             RemoveReplayHotkey();
             hotkey=RegisterHotKey(new System.Windows.Interop.WindowInteropHelper(this).Handle,DemoConfirmHotkeyId,0x4000,0x77);
             if(!hotkey)throw new InvalidOperationException("F8 est utilisé par une autre application. Libère cette touche puis relance.");
-            await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>{DemoRenderStatus.Text=text+(Cs2DemoSession.IsGameRunning()?" · F8 dans CS2 pour générer le highlight sélectionné.":"");UpdateDemoRenderControls();},cts.Token);
+            await Cs2DemoSession.RunAsync(_demoPath,width,height,text=>{DemoRenderStatus.Text=text+(Cs2DemoSession.IsGameRunning()?" · Session réutilisable : choisis un joueur et une action, puis F8 dans CS2.":"");UpdateDemoRenderControls();},cts.Token);
         }
         catch(OperationCanceledException){DemoRenderStatus.Text="Session annulée. Si CS2 est ouvert, ferme-le puis restaure le profil.";}
         catch(Exception ex){DemoRenderStatus.Text=ex.Message+(Cs2DemoSession.HasPending?" · Sauvegarde conservée ; utilise Restaurer le profil CS2.":"");}

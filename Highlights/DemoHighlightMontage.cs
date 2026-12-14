@@ -59,6 +59,7 @@ internal static class DemoHighlightMontage
                 }
             }
             status("Captures terminées : tu peux Alt-Tab. Assemblage MP4…");
+            File.WriteAllText(Path.Combine(work,"killfeed.ass"),DemoKillfeed.Build(player,action.KillNotices,segments));
             await AssembleAsync(parts,pending,token);
             await DemoClipExporter.VerifyAsync(pending,segments.Sum(s=>s.Duration),token);
             token.ThrowIfCancellationRequested();File.Move(pending,output);finished=true;return output;
@@ -80,7 +81,7 @@ internal static class DemoHighlightMontage
 
     private static async Task AssembleAsync(List<DemoCapturedPart> parts,string pending,CancellationToken token)
     {
-        var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+        var psi=new ProcessStartInfo(FFmpegLocator.Find("ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(pending)!};
         var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-xerror","-n"};
         foreach(var part in parts)
             args.AddRange(["-i",part.Video,"-f","f32le","-ar","48000","-ac","2","-i",part.Audio]);
@@ -91,7 +92,8 @@ internal static class DemoHighlightMontage
             filters.Add($"[{i*2}:v:0]setpts=PTS-STARTPTS,trim=start={videoStart}:duration={duration},setpts=PTS-STARTPTS,format=yuv420p[v{i}]");
             filters.Add($"[{i*2+1}:a:0]atrim=start={audioStart}:duration={duration},asetpts=PTS-STARTPTS[a{i}]");
         }
-        filters.Add(string.Concat(Enumerable.Range(0,parts.Count).Select(i=>$"[v{i}][a{i}]"))+$"concat=n={parts.Count}:v=1:a=1[v][a]");
+        filters.Add(string.Concat(Enumerable.Range(0,parts.Count).Select(i=>$"[v{i}][a{i}]"))+$"concat=n={parts.Count}:v=1:a=1[joined][a]");
+        filters.Add("[joined]ass=killfeed.ass[v]");
         args.AddRange(["-filter_complex",string.Join(";",filters),"-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",pending]);
         foreach(string arg in args)psi.ArgumentList.Add(arg);
         CaptureDiagnostics.Command("Highlights offline montage",psi);

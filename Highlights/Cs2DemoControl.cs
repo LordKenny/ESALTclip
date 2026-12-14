@@ -53,7 +53,7 @@ internal sealed class Cs2DemoControl
         return "spec_player \""+name+"\"";
     }
     internal const string CleanRenderProfile =
-        "cl_draw_only_deathnotices 1\ncl_showfps 0\ncl_trueview_show_status 0\n"+
+        "cl_draw_only_deathnotices 1\ncl_drawhud_force_deathnotices -1\ndemo_quitafterplayback 0\ncl_showfps 0\ncl_trueview_show_status 0\n"+
         "cl_hud_telemetry_frametime_show 0\ncl_hud_telemetry_ping_show 0\ncl_hud_telemetry_net_misdelivery_show 0\n"+
         "viewmodel_presetpos 1\nviewmodel_fov 68\nviewmodel_offset_x 2.5\nviewmodel_offset_y 0\nviewmodel_offset_z -1.5";
     private long LogLength()

@@ -14,6 +14,7 @@ import (
 )
 
 type Player struct { ID string `json:"id"`; Name string `json:"name"`; Kills int `json:"kills"` }
+type KillNotice struct { Tick int `json:"tick"`; Victim string `json:"victim"`; Weapon string `json:"weapon"`; Headshot bool `json:"headshot"` }
 type Action struct {
  PlayerID string `json:"playerId"`
  Round int `json:"round"`
@@ -27,6 +28,7 @@ type Action struct {
  EndSeconds float64 `json:"endSeconds"`
  Weapons []string `json:"weapons"`
  KillTicks []int `json:"killTicks"`
+ KillNotices []KillNotice `json:"killNotices"`
  TickRate float64 `json:"tickRate"`
 }
 type Result struct { Players []Player `json:"players"`; Actions []Action `json:"actions"` }
@@ -43,7 +45,7 @@ func (a *analyzer) remember(p *common.Player) string {
  if p.Name!=""{a.players[id].Name=p.Name}
  return id
 }
-func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot bool,weapon string){
+func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot bool,weapon string,victim string){
  if id==""||a.players[id]==nil||tick<0||frame<0||seconds<0{return}
  a.players[id].Kills++
  key:=groupKey{id,a.serial}
@@ -54,6 +56,7 @@ func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot 
   a.groups[key]=g
  }
  g.KillTicks=append(g.KillTicks,tick)
+ g.KillNotices=append(g.KillNotices,KillNotice{Tick:tick,Victim:victim,Weapon:weapon,Headshot:headshot})
  g.Kills++;if headshot{g.Headshots++}
  g.LastTick=tick;g.LastFrame=frame;g.EndSeconds=seconds
  if weapon!=""{found:=false;for _,w:=range g.Weapons{if w==weapon{found=true;break}};if !found{g.Weapons=append(g.Weapons,weapon)}}
@@ -80,7 +83,7 @@ func analyze(f io.Reader)(Result,error){
   if e.Victim.Team!=common.TeamTerrorists&&e.Victim.Team!=common.TeamCounterTerrorists{return}
   id:=a.remember(e.Killer);a.remember(e.Victim)
   weapon:="";if e.Weapon!=nil{weapon=e.Weapon.String()}
-  a.kill(id,gs.TotalRoundsPlayed()+1,gs.IngameTick(),p.CurrentFrame(),p.CurrentTime().Seconds(),e.IsHeadshot,weapon)
+  a.kill(id,gs.TotalRoundsPlayed()+1,gs.IngameTick(),p.CurrentFrame(),p.CurrentTime().Seconds(),e.IsHeadshot,weapon,e.Victim.Name)
  })
  if err:=p.ParseToEnd();err!=nil{return Result{},err}
  rememberPlaying()

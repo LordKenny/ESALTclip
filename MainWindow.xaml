@@ -721,9 +721,9 @@
                   </ComboBox>
                   <Button x:Name="DemoLaunchButton" Content="Lancer CS2 — démo" Style="{StaticResource PrimaryButton}" Click="DemoLaunchCs2_Click" IsEnabled="False" Margin="0,0,8,6"/>
                   <Button x:Name="DemoCopySeekButton" Content="Copier la commande de navigation" Style="{StaticResource SecondaryButton}" Click="DemoCopySeek_Click" IsEnabled="False" Margin="0,0,8,6"/>
-                  <Button x:Name="DemoRecordHighlightButton" Content="Armer le highlight (F8 dans CS2)" Style="{StaticResource PrimaryButton}" Click="DemoRecordHighlight_Click" IsEnabled="False" Margin="0,0,8,6"/>
+                  <Button x:Name="DemoRecordHighlightButton" Content="Générer le highlight (F8 dans CS2)" Style="{StaticResource PrimaryButton}" Click="DemoRecordHighlight_Click" IsEnabled="False" Margin="0,0,8,6"/>
                   <Button x:Name="DemoCancelRecordButton" Content="Annuler l’export" Style="{StaticResource SecondaryButton}" Click="DemoCancelRecord_Click" IsEnabled="False" Margin="0,0,8,6"/>
-                  <Button x:Name="DemoStopSessionButton" Content="Annuler la session" Style="{StaticResource SecondaryButton}" Click="DemoStopSession_Click" IsEnabled="False" Margin="0,0,8,6"/>
+                  <Button x:Name="DemoStopSessionButton" Content="Terminer la session CS2" Style="{StaticResource SecondaryButton}" Click="DemoStopSession_Click" IsEnabled="False" Margin="0,0,8,6"/>
                   <Button Content="Restaurer le profil CS2" Style="{StaticResource SecondaryButton}" Click="DemoRestoreProfile_Click" Margin="0,0,0,6"/>
                 </WrapPanel>
                 <TextBlock x:Name="DemoClipStatus" Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,5"/>

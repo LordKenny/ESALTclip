@@ -28,6 +28,9 @@ public partial class MainWindow
             if(!DemoClipExporter.IsForeground(game.Id))return;
             if(_demoResult?.Players.Count(p=>string.Equals(p.Name,player.Name,StringComparison.OrdinalIgnoreCase))!=1)
                 throw new InvalidOperationException("Pseudo ambigu : sélection automatique impossible.");
+            if(action.PlayerId!=player.Id)throw new InvalidOperationException("Sélectionne une action du joueur actif.");
+            if(action.KillNotices is null||action.KillNotices.Length!=action.Kills||!action.KillNotices.Select(k=>k.Tick).OrderBy(t=>t).SequenceEqual(action.KillTicks.OrderBy(t=>t)))
+                throw new InvalidOperationException("Réimporte la démo pour obtenir le killfeed détaillé.");
             _=Cs2DemoControl.PlayerCommand(player.Name);
             segments=DemoSegmentPlan.Build(action);
             ClipForge.Helpers.CaptureDiagnostics.Reset("Highlights automatique");
@@ -49,12 +52,12 @@ public partial class MainWindow
         try
         {
             string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,text=>DemoClipStatus.Text=text,token);
-            DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output)+" · Tu peux Alt-Tab.";
+            DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output)+" · Session conservée : Alt-Tab, choisis un autre joueur ou highlight, puis F8.";
             PlayNotificationSound();
             RefreshDashboard();
             _audioStudioView?.RefreshAfterCapture();
         }
-        catch(OperationCanceledException){DemoClipStatus.Text="Export annulé.";}
+        catch(OperationCanceledException){DemoClipStatus.Text="Export annulé. Session CS2 conservée : sélectionne une autre action puis F8." ;}
         catch(Exception ex){ClipForge.Helpers.CaptureDiagnostics.Write("Highlights: "+ex);DemoClipStatus.Text=ex.Message+" · Diagnostic : "+ClipForge.Helpers.CaptureDiagnostics.LogPath;}
     }
     private void DemoCancelRecord_Click(object sender,RoutedEventArgs e)=>_demoClipCancellation?.Cancel();
