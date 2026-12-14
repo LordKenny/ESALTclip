@@ -5,7 +5,7 @@ using ClipForge.Configuration;
 namespace ClipForge.Capture;
 
 // A source is resolved again at start, never silently replaced by the desktop.
-internal sealed record CaptureTarget(string Key, string Label, bool Gpu, string ProcessName = "", IntPtr Handle = default, int X = 0, int Y = 0, int Width = 0, int Height = 0, bool SoftwareDesktop = false)
+internal sealed record CaptureTarget(string Key, string Label, bool Gpu, string ProcessName = "", IntPtr Handle = default, int X = 0, int Y = 0, int Width = 0, int Height = 0, bool SoftwareDesktop = false, bool CaptureCursor = true)
 {
     public override string ToString() => Label;
     public string[] Arguments(int fps)
@@ -29,7 +29,7 @@ internal sealed record CaptureTarget(string Key, string Label, bool Gpu, string 
         string selector = Key.StartsWith("screen:", StringComparison.Ordinal)
             ? "hmonitor" : "hwnd";
         ulong handle = unchecked((ulong)Handle.ToInt64());
-        string graph = $"gfxcapture={selector}={handle}:max_framerate={fps}:output_fmt=bgra";
+        string graph = $"gfxcapture={selector}={handle}:max_framerate={fps}:output_fmt=bgra:capture_cursor={(CaptureCursor ? 1 : 0)}";
         if (filter is not null) graph += "," + filter;
         return ["-filter_complex", graph + "[capture_video]", "-map", "[capture_video]"];
     }
