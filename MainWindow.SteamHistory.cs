@@ -5,6 +5,11 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Markup;
+using System.Globalization;
+using System.ComponentModel;
+using ClipForge.Helpers;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using ClipForge.Highlights;
@@ -14,15 +19,20 @@ namespace ClipForge;
 public partial class MainWindow
 {
     private bool _steamHistoryOpen;
-    private sealed class SteamHistoryRow
+    private sealed class SteamHistoryRow : INotifyPropertyChanged
     {
         public string Url {get;init;}="";
         public string Mode {get;init;}="";
         public string Match {get;init;}="";
         public string Details {get;init;}="";
-        public string Kills {get;set;}="—";
-        public string Highlights {get;set;}="—";
-        public string State {get;set;}="À analyser";
+        public string DateLabel {get;init;}="";
+        private string _kills="—",_highlights="—",_state="À analyser",_error="";
+        public string Kills {get=>_kills;set{_kills=value;Changed(nameof(Kills));}}
+        public string Highlights {get=>_highlights;set{_highlights=value;Changed(nameof(Highlights));}}
+        public string State {get=>_state;set{_state=value;Changed(nameof(State));}}
+        public string Error {get=>_error;set{_error=value;Changed(nameof(Error));}}
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void Changed(string name)=>PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(name));
         public string? Path {get;set;}
         public DemoResult? Result {get;set;}
     }
@@ -48,7 +58,7 @@ public partial class MainWindow
             const left = block?.querySelector('.csgo_scoreboard_inner_left') || block;
             const lines = (left?.innerText || '').split(/\n+/).map(s => s.trim()).filter(Boolean).slice(0,12);
             const text = lines.join(' · ').slice(0,420);
-            const map = text.match(/\b(?:de|cs)_[a-z0-9_]+\b/i)?.[0] || text.match(/\b(?:Mirage|Dust II|Dust2|Inferno|Nuke|Ancient|Anubis|Vertigo|Overpass|Train|Cache|Office|Italy)\b/i)?.[0] || '';
+            const map = text.match(/\b(?:de|cs)_[a-z0-9_]+\b/i)?.[0] || text.match(/\b(?:Mirage|Dust II|Dust2|Inferno|Nuke|Ancient|Anubis|Vertigo|Overpass|Train|Cache|Office|Italy|Poseidon)\b/i)?.[0] || '';
             rows.push({Url:u.href,Match:map || u.pathname.split('/').pop().replace(/\.dem\.bz2$/,''),Details:text});
           }
           return {Account:account,Rows:rows};
@@ -61,24 +71,41 @@ public partial class MainWindow
         _steamHistoryOpen=true;
         var rows=new ObservableCollection<SteamHistoryRow>();
         var browser=new WebView2{Visibility=Visibility.Collapsed};
-        var table=new DataGrid{ItemsSource=rows,AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,SelectionMode=DataGridSelectionMode.Single,HeadersVisibility=DataGridHeadersVisibility.Column,Margin=new Thickness(10),MinHeight=180};
-        void Column(string title,string property,double width)
-        {
-            table.Columns.Add(new DataGridTextColumn{Header=title,Binding=new Binding(property),Width=new DataGridLength(width)});
-        }
-        Column("Match / carte","Match",170);Column("Mode","Mode",95);Column("Kills","Kills",65);
-        Column("Highlights","Highlights",85);Column("État","State",135);
-        table.Columns.Add(new DataGridTextColumn{Header="Informations Steam",Binding=new Binding("Details"),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
-        var status=new TextBlock{Text="Connecte-toi à Steam pour synchroniser tes matchs.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(10)};
-        var accountText=new TextBlock{Text="Compte Steam non identifié",Margin=new Thickness(10,4,10,4)};
+        var table=new ListBox{ItemsSource=rows,SelectionMode=SelectionMode.Single,Margin=new Thickness(10,4,10,10),MinHeight=180,BorderThickness=new Thickness(0),Background=Brushes.Transparent};
+        ScrollViewer.SetHorizontalScrollBarVisibility(table,ScrollBarVisibility.Disabled);
+        table.ItemTemplate=(DataTemplate)XamlReader.Parse("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <Border Background="#151B28" BorderBrush="#252D3E" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,3" ToolTip="{Binding Error}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="108"/><ColumnDefinition Width="190"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="{Binding Match}" FontSize="18" FontWeight="SemiBold" Foreground="#E9EDF7" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0"><TextBlock Text="{Binding Mode}" Foreground="#C4B5FD" FontWeight="SemiBold"/><TextBlock Text="{Binding DateLabel}" Margin="12,0,0,0" Foreground="#9CA5B8"/></StackPanel>
+                    <TextBlock Text="{Binding Details}" Foreground="#9CA5B8" FontSize="11" Margin="0,5,12,0" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Kills}" FontSize="24" FontWeight="SemiBold" Foreground="#A1E6D0"/><TextBlock Text="KILLS" Foreground="#9CA5B8" FontSize="11"/></StackPanel>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="{Binding Highlights}" FontSize="24" FontWeight="SemiBold" Foreground="#C4B5FD"/><TextBlock Text="HIGHLIGHTS" Foreground="#9CA5B8" FontSize="11"/></StackPanel>
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center"><TextBlock Text="{Binding State}" FontWeight="SemiBold" Foreground="#E9EDF7" TextWrapping="Wrap"/><TextBlock Text="{Binding Error}" Foreground="#F0A5B0" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Error}" MaxHeight="36" TextWrapping="Wrap"/></StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+            """);
+        var status=new TextBlock{Text="Connecte-toi à Steam pour synchroniser tes matchs.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(16),Style=(Style)FindResource("Description")};
+        var accountText=new TextBlock{Text="Compte Steam non identifié",Margin=new Thickness(16,4,16,12),Style=(Style)FindResource("Description")};
         var player=new ComboBox{DisplayMemberPath="Name",MinWidth=185,Margin=new Thickness(6,0,6,0),IsEnabled=false};
         var bar=new WrapPanel{Margin=new Thickness(10)};
         var actions=new WrapPanel{Margin=new Thickness(10,0,10,5)};
-        var panel=new DockPanel();
+        var panel=new DockPanel{Margin=new Thickness(12)};
+        var heading=new StackPanel{Margin=new Thickness(16,12,16,8)};
+        heading.Children.Add(new TextBlock{Text="CS2 / STEAM",Style=(Style)FindResource("Eyebrow")});
+        heading.Children.Add(new TextBlock{Text="Mes matchs",FontSize=30,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,4,0,4)});
+        heading.Children.Add(new TextBlock{Text="Analyse tes démos et retrouve les meilleures actions de chaque match.",Style=(Style)FindResource("Description")});
+        DockPanel.SetDock(heading,Dock.Top);panel.Children.Add(heading);
         DockPanel.SetDock(bar,Dock.Top);DockPanel.SetDock(accountText,Dock.Top);DockPanel.SetDock(actions,Dock.Top);DockPanel.SetDock(status,Dock.Bottom);
         panel.Children.Add(bar);panel.Children.Add(accountText);panel.Children.Add(actions);panel.Children.Add(status);
         var content=new Grid();content.Children.Add(table);content.Children.Add(browser);panel.Children.Add(content);
-        var window=new Window{Owner=this,Title="ESALT Clip — Mes matchs / Highlights",Width=1180,Height=760,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var window=new Window{Owner=this,Title="ESALT Clip — Mes matchs / Highlights",Width=1180,Height=820,MinWidth=860,MinHeight=570,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=(Brush)FindResource("BackgroundBrush"),Foreground=Brushes.White,FontFamily=FontFamily,UseLayoutRounding=true};
+        window.Resources.MergedDictionaries.Add(Resources);
         using var lifetime=new CancellationTokenSource();
         CancellationTokenSource? job=null;
         CoreWebView2? core=null;
@@ -89,7 +116,7 @@ public partial class MainWindow
         var buttons=new List<Button>();
         Button Add(WrapPanel parent,string title,Action click)
         {
-            var b=new Button{Content=title,Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,6,5)};
+            var b=new Button{Content=title,Style=(Style)FindResource(title=="Ouvrir les highlights"?"PrimaryButton":"SecondaryButton"),Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,8,6)};
             b.Click+=(a,e)=>click();parent.Children.Add(b);buttons.Add(b);return b;
         }
         bool Allowed(Uri u)=>u.Scheme=="https"&&u.IsDefaultPort&&u.UserInfo.Length==0&&(u.IdnHost=="steamcommunity.com"||u.IdnHost=="login.steampowered.com"||u.IdnHost=="store.steampowered.com"||u.IdnHost=="help.steampowered.com");
@@ -103,7 +130,6 @@ public partial class MainWindow
                 r.Kills=p is null?"—":p.Kills.ToString();
                 r.Highlights=p is null?"—":r.Result!.Actions.Count(x=>x.PlayerId==target).ToString();
             }
-            table.Items.Refresh();
         }
         void SelectPlayers()
         {
@@ -136,9 +162,11 @@ public partial class MainWindow
                 foreach(var item in page.Rows.Take(100))
                 {
                     if(!Uri.TryCreate(item.Url,UriKind.Absolute,out var u))continue;
-                    if(u.Scheme=="http"&&u.IsDefaultPort)u=new UriBuilder(u){Scheme="https",Port=-1}.Uri;
                     if(!ValveReplayDownload.Valid(u)||rows.Any(r=>r.Url==u.AbsoluteUri)||rows.Count>=300)continue;
-                    rows.Add(new SteamHistoryRow{Url=u.AbsoluteUri,Mode=mode,Match=item.Match,Details=item.Details});added++;
+                    string stamp=Regex.Match(item.Details,@"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} GMT").Value;
+                    string date=DateTimeOffset.TryParseExact(stamp,"yyyy-MM-dd HH:mm:ss 'GMT'",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var dt)?dt.ToLocalTime().ToString("dd/MM/yyyy · HH:mm"):stamp;
+                    var row=new SteamHistoryRow{Url=u.AbsoluteUri,Mode=mode,Match=item.Match,Details=item.Details,DateLabel=date};
+                    rows.Add(row);added++;
                 }
                 ShowBrowser(false);
                 if(table.SelectedIndex<0&&rows.Count>0)table.SelectedIndex=0;
@@ -148,7 +176,7 @@ public partial class MainWindow
             catch(Exception ex){if(!closed)status.Text="Historique : "+ex.Message;}
             finally{syncing=false;}
         }
-        Button cancel=new(){Content="Annuler",IsEnabled=false,Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,6,5)};
+        Button cancel=new(){Content="Annuler",Style=(Style)FindResource("SecondaryButton"),IsEnabled=false,Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,6,5)};
         async Task AnalyzeAsync(SteamHistoryRow[] batch,bool openAfter)
         {
             if(closed||job is not null||syncing||batch.Length==0)return;
@@ -164,19 +192,21 @@ public partial class MainWindow
                     if(r.Result is not null&&File.Exists(r.Path))continue;
                     try
                     {
-                        r.State="Téléchargement";table.Items.Refresh();
+                        r.Error="";r.State="Téléchargement";
                         r.Path=await ValveReplayDownload.FetchAsync(r.Url,msg=>{if(!closed)status.Text=$"{i+1}/{batch.Length} · {msg}";},cts.Token);
-                        r.State="Analyse";status.Text=$"{i+1}/{batch.Length} · Analyse de {r.Match}…";table.Items.Refresh();
+                        r.State="Analyse";status.Text=$"{i+1}/{batch.Length} · Analyse de {r.Match}…";
                         r.Result=await AnalyzeDemoFileAsync(r.Path,cts.Token);
                         r.State="Prêt";RefreshStats();
                     }
                     catch(OperationCanceledException){r.State="Annulé";throw;}
-                    catch(Exception ex){r.State="Indisponible";if(!closed){status.Text=ex.Message;table.Items.Refresh();}}
+                    catch(Exception ex){r.State="Échec";r.Error=ex.Message;CaptureDiagnostics.Write("Steam match "+r.Match+" : "+ex);if(!closed)status.Text=r.Error;}
                 }
                 if(!closed)
                 {
                     SelectPlayers();RefreshStats();
-                    status.Text=$"{batch.Count(x=>x.Result is not null)} / {batch.Length} matchs analysés. Sélectionne un joueur et ouvre les highlights.";
+                    int ok=batch.Count(x=>x.Result is not null);
+                    string failure=batch.FirstOrDefault(x=>!string.IsNullOrEmpty(x.Error))?.Error??"";
+                    status.Text=$"{ok} / {batch.Length} matchs analysés."+(ok<batch.Length?" "+failure:" Sélectionne un joueur et ouvre les highlights.");
                     if(openAfter&&batch[0].Result is not null&&File.Exists(batch[0].Path))
                     {
                         open=batch[0];openPlayer=target;window.Close();
@@ -202,15 +232,17 @@ public partial class MainWindow
         Add(bar,"Déconnexion locale",async()=>{if(core is null)return;try{await core.Profile.ClearBrowsingDataAsync();if(closed)return;rows.Clear();account=target="";accountText.Text="Compte Steam non identifié";Navigate();}catch(Exception ex){if(!closed)status.Text=ex.Message;}});
         Add(actions,"Analyser le match",async()=>{if(table.SelectedItem is SteamHistoryRow r)await AnalyzeAsync([r],false);});
         Add(actions,"Analyser les 3 premiers",async()=>await AnalyzeAsync(rows.Where(r=>r.Result is null).Take(3).ToArray(),false));
+        Add(actions,"Copier l’erreur",()=>{if(table.SelectedItem is SteamHistoryRow r&&!string.IsNullOrEmpty(r.Error))try{Clipboard.SetText(r.Error);status.Text="Erreur copiée.";}catch(Exception ex){status.Text=ex.Message;}});
         Add(actions,"Ouvrir les highlights",async()=>{if(table.SelectedItem is SteamHistoryRow r)await AnalyzeAsync([r],true);});
         actions.Children.Add(cancel);actions.Children.Add(new TextBlock{Text="Joueur :",VerticalAlignment=VerticalAlignment.Center});actions.Children.Add(player);
-        table.SelectionChanged+=(a,b)=>SelectPlayers();
+        table.SelectionChanged+=(a,b)=>{SelectPlayers();if(table.SelectedItem is SteamHistoryRow r&&!string.IsNullOrEmpty(r.Error))status.Text=r.Error;};
         player.SelectionChanged+=(a,b)=>
         {
             if(player.SelectedItem is not DemoPlayer p)return;
             if(target==p.Id)return;
             target=p.Id;accountText.Text="Joueur : "+p.Name+" ("+p.Id+")";RefreshStats();
         };
+        window.Closing+=(a,b)=>{if(job is not null&&open is null){b.Cancel=true;job.Cancel();status.Text="Annulation de l’analyse…";}};
         window.Closed+=(a,b)=>{closed=true;lifetime.Cancel();browser.Dispose();};
         window.Loaded+=async(a,b)=>
         {

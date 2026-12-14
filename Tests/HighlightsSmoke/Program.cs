@@ -20,6 +20,15 @@ Assert(DemoCaptureValidation.EnoughVideo(630,60,0.5,10),"complete video");
 Assert(!DemoCaptureValidation.EnoughVideo(500,60,0.5,10),"truncated video cannot be recovered");
 Assert(DemoCaptureValidation.EnoughAudio(4032000,0.5,10),"complete PCM");
 Assert(!DemoCaptureValidation.EnoughAudio(3000000,0.5,10),"truncated PCM rejected");
+var http=new Uri("http://replay403.valve.net/730/003746913113794936940_1899413587.dem.bz2");
+var https=new Uri(http.AbsoluteUri.Replace("http:","https:"));
+Assert(ValveReplayUrl.Valid(http)&&ValveReplayUrl.Valid(https),"original Valve HTTP and HTTPS links");
+Assert(ValveReplayUrl.CacheKey(http)==ValveReplayUrl.CacheKey(https),"same replay cache");
+foreach(var bad in new[]{"http://replay403.valve.net.evil.example/730/a.dem.bz2","http://replay403.valve.net:8080/730/a.dem.bz2","http://user@replay403.valve.net/730/a.dem.bz2","https://replay403.valve.net/730/a.dem.bz2?token=1","https://replay403.valve.net/731/a.dem.bz2"})
+    Assert(!ValveReplayUrl.Valid(new Uri(bad)),"reject "+bad);
+Assert(ValveReplayUrl.Redirect(http,new Uri("/730/b.dem.bz2",UriKind.Relative)).AbsolutePath=="/730/b.dem.bz2","safe redirect");
+try{ValveReplayUrl.Redirect(http,new Uri("https://example.com/730/a.dem.bz2"));throw new Exception("redirect accepted");}catch(InvalidOperationException){}
+try{ValveReplayUrl.Redirect(https,http);throw new Exception("downgrade accepted");}catch(InvalidOperationException){}
 Console.WriteLine("Highlights smoke PASS");
 
 namespace ClipForge.Highlights
