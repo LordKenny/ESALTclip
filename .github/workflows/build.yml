@@ -173,27 +173,7 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - name: Verify actual killfeed rendering before and after cuts
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet run --project Tests/HighlightsSmoke/HighlightsSmoke.csproj -c Release -- --killfeed-fixture "$RUNNER_TEMP/killfeed.ass"
-          cd "$RUNNER_TEMP"
-          ffmpeg -v error -f lavfi -i color=black:s=1920x1080:r=1:d=12 -vf ass=killfeed.ass -pix_fmt rgb24 -f rawvideo -y killfeed.rgb
-          python3 - <<'PY'
-          from pathlib import Path
-          data = Path('killfeed.rgb').read_bytes()
-          w,h = 1920,1080
-          size=w*h*3
-          assert len(data)==12*size
-          def visible(frame,top,bottom):
-              return sum(b>90 for b in data[frame*size+top*w*3:frame*size+bottom*w*3])
-          assert visible(0,0,110)==0, 'notices must not precede first kill'
-          assert visible(4,20,60)>200, 'first notice not rendered'
-          assert visible(4,61,100)==0, 'second notice appeared too soon'
-          assert visible(10,20,60)>200 and visible(10,61,100)>200, 'stack did not survive cut'
-          PY
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: dotnet run --project Tests/MontageSmoke/MontageSmoke.csproj -c Release
       - run: dotnet run --project Tests/GameDetectionSmoke/GameDetectionSmoke.csproj -c Release
       - run: dotnet run --project Tests/AudioBufferSmoke/AudioBufferSmoke.csproj -c Release

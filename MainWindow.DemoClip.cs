@@ -20,7 +20,6 @@ public partial class MainWindow
            DemoActionsList.SelectedItem is not DemoAction action||
            DemoPlayerCombo.SelectedItem is not DemoPlayer player)return;
         if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting||_shutdownInProgress||_closeRequested)return;
-        bool persistentKillfeed=DemoPersistentKillfeedCheckBox.IsChecked==true;
         DemoSegment[] segments;
         Cs2DemoControl control;
         try
@@ -30,8 +29,6 @@ public partial class MainWindow
             if(_demoResult?.Players.Count(p=>string.Equals(p.Name,player.Name,StringComparison.OrdinalIgnoreCase))!=1)
                 throw new InvalidOperationException("Pseudo ambigu : sélection automatique impossible.");
             if(action.PlayerId!=player.Id)throw new InvalidOperationException("Sélectionne une action du joueur actif.");
-            if(persistentKillfeed&&(action.KillNotices is null||action.KillNotices.Length!=action.Kills||!action.KillNotices.Select(k=>k.Tick).OrderBy(t=>t).SequenceEqual(action.KillTicks.OrderBy(t=>t))))
-                throw new InvalidOperationException("Réimporte la démo pour obtenir le killfeed détaillé.");
             _=Cs2DemoControl.PlayerCommand(player.Name);
             segments=DemoSegmentPlan.Build(action);
             ClipForge.Helpers.CaptureDiagnostics.Reset("Highlights automatique");
@@ -40,7 +37,7 @@ public partial class MainWindow
         catch(Exception ex){DemoClipStatus.Text=ex.Message;return;}
         var cts=CancellationTokenSource.CreateLinkedTokenSource(_demoRenderCancellation.Token);
         _demoClipCancellation=cts;UpdateDemoRenderControls();
-        var task=RunAutomaticHighlightAsync(action,player,segments,control,persistentKillfeed,cts.Token);_demoClipTask=task;
+        var task=RunAutomaticHighlightAsync(action,player,segments,control,cts.Token);_demoClipTask=task;
         try{await task;}
         finally
         {
@@ -48,11 +45,11 @@ public partial class MainWindow
             UpdateDemoRenderControls();
         }
     }
-    private async Task RunAutomaticHighlightAsync(DemoAction action,DemoPlayer player,DemoSegment[] segments,Cs2DemoControl control,bool persistentKillfeed,CancellationToken token)
+    private async Task RunAutomaticHighlightAsync(DemoAction action,DemoPlayer player,DemoSegment[] segments,Cs2DemoControl control,CancellationToken token)
     {
         try
         {
-            string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,persistentKillfeed,text=>DemoClipStatus.Text=text,token);
+            string output=await DemoHighlightMontage.RenderAsync(action,player.Name,segments,control,text=>DemoClipStatus.Text=text,token);
             DemoClipStatus.Text="MP4 sauvegardé : "+Path.GetFileName(output)+" · Session conservée : Alt-Tab, choisis un autre joueur ou highlight, puis F8.";
             PlayNotificationSound();
             RefreshDashboard();

@@ -726,8 +726,6 @@
                   <Button x:Name="DemoStopSessionButton" Content="Terminer la session CS2" Style="{StaticResource SecondaryButton}" Click="DemoStopSession_Click" IsEnabled="False" Margin="0,0,8,6"/>
                   <Button Content="Restaurer le profil CS2" Style="{StaticResource SecondaryButton}" Click="DemoRestoreProfile_Click" Margin="0,0,0,6"/>
                 </WrapPanel>
-                <CheckBox x:Name="DemoPersistentKillfeedCheckBox" Content="Killfeed empilé (MP4 uniquement)" Foreground="#E9EDF7" IsChecked="False" Margin="0,3,0,3"/>
-                <TextBlock Text="Désactivé : vrai killfeed CS2 pendant la capture et dans la vidéo. Activé : notifications reconstruites à l’export MP4, masquées pendant la capture." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,5"/>
                 <TextBlock x:Name="DemoClipStatus" Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,5"/>
                 <TextBlock x:Name="DemoRenderStatus" Text="Aperçu de rendu hors ligne : -insecure, profil vidéo temporaire. F8 dans CS2 une fois la démo chargée : génération automatique (expérimentale)." Style="{StaticResource Description}" TextWrapping="Wrap" FontSize="11"/>
               </StackPanel>

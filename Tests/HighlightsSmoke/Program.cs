@@ -29,15 +29,9 @@ foreach(var bad in new[]{"http://replay403.valve.net.evil.example/730/a.dem.bz2"
 Assert(ValveReplayUrl.Redirect(http,new Uri("/730/b.dem.bz2",UriKind.Relative)).AbsolutePath=="/730/b.dem.bz2","safe redirect");
 try{ValveReplayUrl.Redirect(http,new Uri("https://example.com/730/a.dem.bz2"));throw new Exception("redirect accepted");}catch(InvalidOperationException){}
 try{ValveReplayUrl.Redirect(https,http);throw new Exception("downgrade accepted");}catch(InvalidOperationException){}
-var feed=DemoKillfeed.Build("Player",[new(256,"First","AK-47",true),new(1472,"Second","AWP",false)],result);
-Assert(feed.Contains("0:00:02.00,0:00:13.50,Kill"),"first notice persists until montage end");
-Assert(feed.Contains("0:00:08.50,0:00:13.50,Kill"),"second notice uses cut timeline");
-Assert(feed.Contains(@"\pos(1885,60)")&&feed.Contains("First")&&feed.Contains("Second"),"stacked notices");
-if(args.Length==2&&args[0]=="--killfeed-fixture")File.WriteAllText(args[1],feed);
 Console.WriteLine("Highlights smoke PASS");
 
 namespace ClipForge.Highlights
 {
-    internal sealed record DemoKillNotice(int Tick,string Victim,string Weapon,bool Headshot);
     internal sealed record DemoAction(int Kills,int[] KillTicks,double TickRate);
 }
