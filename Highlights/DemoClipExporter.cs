@@ -94,7 +94,7 @@ internal static class DemoClipExporter
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,20348))throw new PlatformNotSupportedException("Audio par processus : Windows build 20348 ou plus récent requis.");
         using var game=Game();
         int pid=game.Id;
-        var target=new CaptureTarget("window:cs2","Fenêtre CS2",false,"cs2",game.MainWindowHandle);
+        var target=new CaptureTarget("window:cs2","Fenêtre CS2",false,"cs2",game.MainWindowHandle,CaptureCursor:false);
         double duration=segment.Duration;
         int fps=60;
         status(compatibility?"Nouvelle tentative avec conversion vidéo CPU…":"Vérification de l'encodeur et de la fenêtre CS2…");
