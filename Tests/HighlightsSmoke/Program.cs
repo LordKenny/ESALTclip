@@ -33,6 +33,7 @@ var feed=DemoKillfeed.Build("Player",[new(256,"First","AK-47",true),new(1472,"Se
 Assert(feed.Contains("0:00:02.00,0:00:13.50,Kill"),"first notice persists until montage end");
 Assert(feed.Contains("0:00:08.50,0:00:13.50,Kill"),"second notice uses cut timeline");
 Assert(feed.Contains(@"\pos(1885,60)")&&feed.Contains("First")&&feed.Contains("Second"),"stacked notices");
+if(args.Length==2&&args[0]=="--killfeed-fixture")File.WriteAllText(args[1],feed);
 Console.WriteLine("Highlights smoke PASS");
 
 namespace ClipForge.Highlights

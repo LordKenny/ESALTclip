@@ -53,7 +53,7 @@ internal sealed class Cs2DemoControl
         return "spec_player \""+name+"\"";
     }
     internal const string CleanRenderProfile =
-        "cl_draw_only_deathnotices 1\ncl_drawhud_force_deathnotices -1\ndemo_quitafterplayback 0\ncl_showfps 0\ncl_trueview_show_status 0\n"+
+        "cl_draw_only_deathnotices 1\ncl_drawhud_force_deathnotices 1\ndemo_quitafterplayback 0\ncl_showfps 0\ncl_trueview_show_status 0\n"+
         "cl_hud_telemetry_frametime_show 0\ncl_hud_telemetry_ping_show 0\ncl_hud_telemetry_net_misdelivery_show 0\n"+
         "viewmodel_presetpos 1\nviewmodel_fov 68\nviewmodel_offset_x 2.5\nviewmodel_offset_y 0\nviewmodel_offset_z -1.5";
     private long LogLength()
@@ -118,7 +118,7 @@ internal sealed class Cs2DemoControl
         }
         throw new TimeoutException("Aucune position de démo reçue. Voir Diagnostics/capture.log ; vérifie que CS2 a été lancé par ESALT avec la console fermée.");
     }
-    internal async Task SeekAsync(DemoSegment segment,string player,CancellationToken token)
+    internal async Task SeekAsync(DemoSegment segment,string player,bool persistentKillfeed,CancellationToken token)
     {
         for(int attempt=0;attempt<3;attempt++)
         {
@@ -135,7 +135,7 @@ internal sealed class Cs2DemoControl
                     await Task.Delay(300,token);
                     await SendAsync(PlayerCommand(player)+"\nspec_show_xray 0\ndemo_timescale 1\ndemo_pause",token);
                     // Reapply only HUD/viewmodel cvars. Demo UI controls are intentionally untouched: demoui cycles the playback panel even with a false argument.
-                    await SendAsync(CleanRenderProfile,token);
+                    await SendAsync(CleanRenderProfile+(persistentKillfeed?"\ncl_drawhud_force_deathnotices -1":""),token);
                     await Task.Delay(400,token);
                     int verified=await TickAsync(token);
                     if(Math.Abs((long)verified-segment.StartTick)>8)break;
@@ -147,6 +147,7 @@ internal sealed class Cs2DemoControl
         }
         throw new TimeoutException("CS2 n'a pas confirmé le tick de départ. Consulte Diagnostics/capture.log.");
     }
+    internal Task RestoreDeathnoticesAsync(CancellationToken token)=>SendAsync("cl_drawhud_force_deathnotices 1",token);
     internal Task ResumeAsync(CancellationToken token)=>SendAsync("demo_resume",token);
     internal async Task PauseAsync(DemoSegment segment,CancellationToken token)
     {
