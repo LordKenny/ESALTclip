@@ -1,6 +1,7 @@
 package main
 
 import (
+ "compress/bzip2"
  "encoding/json"
  "fmt"
  "io"
@@ -87,7 +88,17 @@ func analyze(f io.Reader)(Result,error){
  for i:=range r.Actions {r.Actions[i].TickRate=p.TickRate()}
  return r,nil
 }
+func unpack(input,output string) error {
+ f,err:=os.Open(input);if err!=nil{return err};defer f.Close()
+ out,err:=os.OpenFile(output,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if err!=nil{return err}
+ const limit int64=4*1024*1024*1024
+ n,err:=io.Copy(out,io.LimitReader(bzip2.NewReader(f),limit+1))
+ closeErr:=out.Close()
+ if err!=nil||closeErr!=nil||n>limit{os.Remove(output);return fmt.Errorf("invalid or oversized demo archive: %v %v",err,closeErr)}
+ return nil
+}
 func run() error {
+ if len(os.Args)==4&&os.Args[1]=="--unpack-bz2"{return unpack(os.Args[2],os.Args[3])}
  if len(os.Args)!=3{return fmt.Errorf("usage: EsaltDemoParser input.dem output.json")}
  f,err:=os.Open(os.Args[1]);if err!=nil{return err};defer f.Close()
  var magic [8]byte

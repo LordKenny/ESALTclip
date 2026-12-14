@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>ESALTClip</AssemblyName>
     <Product>ESALT Clip</Product>
-    <Version>0.6.25</Version>
+    <Version>0.6.26</Version>
     <ApplicationIcon>Assets\ESALT.ico</ApplicationIcon>
     <RootNamespace>ClipForge</RootNamespace>
     <Authors>Sofiane</Authors>
@@ -21,6 +21,7 @@
     <None Update="Assets\easteregg.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Assets\easteregg.ogg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="NAudio" Version="3.3.0" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
     <PackageReference Include="DiscordRichPresence" Version="1.6.1.70" />

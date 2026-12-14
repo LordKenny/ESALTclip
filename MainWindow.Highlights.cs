@@ -36,7 +36,7 @@ public partial class MainWindow
         await ImportDemoAsync(null,code);
     }
 
-    private async Task ImportDemoAsync(string? localPath,string? shareCode)
+    private async Task ImportDemoAsync(string? localPath,string? shareCode,string? replayUrl=null)
     {
         _avatarCancellation?.Cancel();
         var cancellation=new CancellationTokenSource();
@@ -53,7 +53,7 @@ public partial class MainWindow
         {
             string exe=Path.Combine(AppContext.BaseDirectory,"Highlights","EsaltDemoParser.exe");
             if(!File.Exists(exe))throw new FileNotFoundException("Analyseur de démos absent. Utilise le package complet ESALT Clip.");
-            string input=localPath??await SteamDemoImport.FetchAsync(shareCode!,message=>DemoStatusText.Text=message,cancellation.Token);
+            string input=localPath??(replayUrl is not null?await ValveReplayDownload.FetchAsync(replayUrl,message=>DemoStatusText.Text=message,cancellation.Token):await SteamDemoImport.FetchAsync(shareCode!,message=>DemoStatusText.Text=message,cancellation.Token));
             DemoStatusText.Text="Analyse locale en cours…";
             if(new FileInfo(input).Length>4L*1024*1024*1024)throw new InvalidOperationException("Démo trop volumineuse (limite 4 Gio).");
             string output=Path.Combine(Path.GetTempPath(),"esalt-demo-"+Guid.NewGuid().ToString("N")+".json");
