@@ -55,34 +55,8 @@ public partial class MainWindow
             if(!File.Exists(exe))throw new FileNotFoundException("Analyseur de démos absent. Utilise le package complet ESALT Clip.");
             string input=localPath??(replayUrl is not null?await ValveReplayDownload.FetchAsync(replayUrl,message=>DemoStatusText.Text=message,cancellation.Token):await SteamDemoImport.FetchAsync(shareCode!,message=>DemoStatusText.Text=message,cancellation.Token));
             DemoStatusText.Text="Analyse locale en cours…";
-            if(new FileInfo(input).Length>4L*1024*1024*1024)throw new InvalidOperationException("Démo trop volumineuse (limite 4 Gio).");
-            string output=Path.Combine(Path.GetTempPath(),"esalt-demo-"+Guid.NewGuid().ToString("N")+".json");
-            try
-            {
-                var psi=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
-                psi.ArgumentList.Add(input);psi.ArgumentList.Add(output);
-                using var process=Process.Start(psi)??throw new InvalidOperationException("Impossible de lancer l’analyseur.");
-                BackgroundProcessPriority.TryLower(process);
-                var errors=BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
-                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-                timeout.CancelAfter(TimeSpan.FromMinutes(8));
-                try{await process.WaitForExitAsync(timeout.Token);}
-                catch(OperationCanceledException){if(!process.HasExited)process.Kill(true);await process.WaitForExitAsync();await errors;if(!cancellation.IsCancellationRequested)throw new TimeoutException("L’analyse a dépassé la limite de 8 minutes.");throw;}
-                var error=(await errors).Text;
-                if(process.ExitCode!=0||!File.Exists(output))throw new InvalidOperationException("Démo non analysée : "+error);
-                if(new FileInfo(output).Length>16*1024*1024)throw new InvalidOperationException("Résultat trop volumineux.");
-                await using var stream=File.OpenRead(output);
-                var result=await JsonSerializer.DeserializeAsync<DemoResult>(stream,DemoJson,cancellation.Token)
-                    ??throw new InvalidOperationException("Résultat vide.");
-                cancellation.Token.ThrowIfCancellationRequested();
-                _demoResult=result;_demoPath=input;
-                DemoPlayerCombo.ItemsSource=result.Players.OrderByDescending(p=>p.Kills).ThenBy(p=>p.Name).ToArray();
-                DemoPlayerCombo.IsEnabled=result.Players.Length>0;
-                DemoPlayerCombo.SelectedIndex=result.Players.Length>0?0:-1;
-                DemoStatusText.Text=$"{Path.GetFileName(input)} · {result.Players.Length} joueurs · {result.Actions.Length} actions analysées.";
-                RefreshDemoAvatars();
-            }
-            finally{try{File.Delete(output);}catch(IOException){}catch(UnauthorizedAccessException){}}
+            var result=await AnalyzeDemoFileAsync(input,cancellation.Token);
+            ApplyDemoResult(input,result,null);
         }
         catch(OperationCanceledException){DemoStatusText.Text="Analyse annulée.";}
         catch(Exception ex){DemoStatusText.Text=ex.Message;}
@@ -92,6 +66,50 @@ public partial class MainWindow
             DemoImportButton.IsEnabled=true;DemoSteamImportButton.IsEnabled=true;DemoCancelButton.IsEnabled=false;
             UpdateDemoRenderControls();
         }
+    }
+
+
+    private static async Task<DemoResult> AnalyzeDemoFileAsync(string input,CancellationToken token)
+    {
+        string exe=Path.Combine(AppContext.BaseDirectory,"Highlights","EsaltDemoParser.exe");
+        if(!File.Exists(exe))throw new FileNotFoundException("Analyseur de démos absent. Utilise le package complet ESALT Clip.");
+            if(new FileInfo(input).Length>4L*1024*1024*1024)throw new InvalidOperationException("Démo trop volumineuse (limite 4 Gio).");
+            string output=Path.Combine(Path.GetTempPath(),"esalt-demo-"+Guid.NewGuid().ToString("N")+".json");
+            try
+            {
+                var psi=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+                psi.ArgumentList.Add(input);psi.ArgumentList.Add(output);
+                using var process=Process.Start(psi)??throw new InvalidOperationException("Impossible de lancer l’analyseur.");
+                BackgroundProcessPriority.TryLower(process);
+                var errors=BoundedToolOutput.ReadAsync(process.StandardError,8192,keepTail:true);
+                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromMinutes(8));
+                try{await process.WaitForExitAsync(timeout.Token);}
+                catch(OperationCanceledException){if(!process.HasExited)process.Kill(true);await process.WaitForExitAsync();await errors;if(!token.IsCancellationRequested)throw new TimeoutException("L’analyse a dépassé la limite de 8 minutes.");throw;}
+                var error=(await errors).Text;
+                if(process.ExitCode!=0||!File.Exists(output))throw new InvalidOperationException("Démo non analysée : "+error);
+                if(new FileInfo(output).Length>16*1024*1024)throw new InvalidOperationException("Résultat trop volumineux.");
+                await using var stream=File.OpenRead(output);
+                var result=await JsonSerializer.DeserializeAsync<DemoResult>(stream,DemoJson,token)
+                    ??throw new InvalidOperationException("Résultat vide.");
+                token.ThrowIfCancellationRequested();
+                return result;
+            }
+            finally{try{File.Delete(output);}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
+
+    private void ApplyDemoResult(string input,DemoResult result,string? playerId)
+    {
+        _avatarCancellation?.Cancel();
+        _demoResult=result;_demoPath=input;
+        var players=result.Players.OrderByDescending(p=>p.Kills).ThenBy(p=>p.Name).ToArray();
+        DemoPlayerCombo.ItemsSource=players;
+        DemoPlayerCombo.IsEnabled=players.Length>0;
+        int index=Array.FindIndex(players,p=>p.Id==playerId);
+        DemoPlayerCombo.SelectedIndex=index>=0?index:players.Length>0?0:-1;
+        DemoStatusText.Text=$"{Path.GetFileName(input)} · {result.Players.Length} joueurs · {result.Actions.Length} actions analysées.";
+        RefreshDemoAvatars();
+        UpdateDemoRenderControls();
     }
 
     private void DemoCancel_Click(object sender,RoutedEventArgs e)=>_demoCancellation?.Cancel();
