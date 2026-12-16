@@ -12,10 +12,12 @@ public partial class MainWindow
     private void DemoRecordHighlight_Click(object sender,RoutedEventArgs e)
     {
         if(_demoRenderCancellation is null||DemoActionsList.SelectedItem is not DemoAction)return;
+        _editCaptureRequest=null;
         DemoClipStatus.Text="Retourne dans CS2. Démo chargée, console et barre de lecture masquées, appuie sur F8.";
     }
     private async Task StartAutomaticHighlightAsync()
     {
+        if(await StartEditCaptureIfQueuedAsync())return;
         if(_demoRenderCancellation is null||_demoClipCancellation is not null||
            DemoActionsList.SelectedItem is not DemoAction action||
            DemoPlayerCombo.SelectedItem is not DemoPlayer player)return;

@@ -41,7 +41,7 @@ public partial class MainWindow
         _avatarCancellation?.Cancel();
         var cancellation=new CancellationTokenSource();
         _demoCancellation=cancellation;
-        _demoResult=null;_demoPath=null;
+        _demoResult=null;_demoPath=null;_editCaptureRequest=null;
         DemoAvatarStatus.Text="";
         DemoPlayerCombo.ItemsSource=null;DemoActionsList.ItemsSource=null;
         DemoPlayerCombo.IsEnabled=false;DemoExportPlanButton.IsEnabled=false;
@@ -115,8 +115,14 @@ public partial class MainWindow
     private void OpenEditMaker_Click(object sender,RoutedEventArgs e)
     {
         if(_demoResult is not { } result || _demoPath is null){DemoStatusText.Text="Importe une démo avant Edit Maker.";return;}
+        if(_demoClipCancellation is not null)return;
         var window=new ClipForge.EditMaker.EditMakerWindow(_demoPath,result){Owner=this};
         window.ShowDialog();
+        if(window.RequestedCaptures is {Length:>0} segments)
+        {
+            _editCaptureRequest=(_demoPath,segments);
+            DemoClipStatus.Text=$"{segments.Length} segments en attente. Lance la session CS2 si nécessaire, puis F8 en jeu pour démarrer ou reprendre.";
+        }
     }
 
     private void DemoCancel_Click(object sender,RoutedEventArgs e)=>_demoCancellation?.Cancel();

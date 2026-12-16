@@ -20,6 +20,7 @@ internal sealed class EditMakerWindow : Window
     private readonly Button _save=new(){Content="Exporter le projet JSON"};
     private string? _music;private MusicAnalysis? _analysis;private double _musicDuration;
     private CancellationTokenSource? _analysisCts;
+    internal EditSegment[]? RequestedCaptures { get; private set; }
     private sealed record Item(RankedAction Value)
     {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
     internal EditMakerWindow(string demo,DemoResult result)
@@ -42,13 +43,23 @@ internal sealed class EditMakerWindow : Window
         _player.SelectionChanged+=(_,_)=>Filter(result);_player.SelectedIndex=0;
         panel.Children.Add(_list);
         var all=new Button{Content="Sélectionner toutes les actions affichées"};all.Click+=(_,_)=>_list.SelectAll();panel.Children.Add(all);
+        var captureSelected=new Button{Content="Préparer la capture native des actions sélectionnées (expérimental)"};
+        captureSelected.Click+=(_,_)=>QueueCaptures(_list.SelectedItems.Cast<Item>().Select(x=>x.Value).ToArray());panel.Children.Add(captureSelected);
+        var captureAll=new Button{Content="Préparer tous les highlights affichés (expérimental)"};
+        captureAll.Click+=(_,_)=>QueueCaptures(_list.Items.Cast<Item>().Select(x=>x.Value).ToArray());panel.Children.Add(captureAll);
         panel.Children.Add(_musicButton);_musicButton.Click+=Music_Click;
         panel.Children.Add(new TextBlock{Text="Preset (paramètre de projet, rendu non disponible)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
         panel.Children.Add(new TextBlock{Text="Durée cible (secondes)"});_duration.ItemsSource=new[]{15,20,25,30};_duration.SelectedIndex=1;panel.Children.Add(_duration);
         panel.Children.Add(new TextBlock{Text="Début musique (secondes)"});panel.Children.Add(_offset);
         panel.Children.Add(_save);_save.Click+=Save_Click;panel.Children.Add(_status);
-        _status.Text="Analyse musicale et plan de capture/timeline uniquement. Capture native, effets et export MP4 non intégrés.";
+        _status.Text="Analyse musicale et plan de capture/timeline uniquement. Capture native expérimentale des segments disponible ; montage vidéo final non intégré.";
         Closed+=(_,_)=>_analysisCts?.Cancel();
+    }
+    private void QueueCaptures(RankedAction[] actions)
+    {
+        if(actions.Length==0){_status.Text="Sélectionne au moins une action.";return;}
+        if(MessageBox.Show(this,"Capture expérimentale NVENC, sans FFmpeg. Les ticks sont vérifiés mais le POV n’est pas confirmé automatiquement : surveille CS2. Les segments sont conservés dans le cache local. Préparer la file ?","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        RequestedCaptures=EditPlanning.CapturePlan(actions);DialogResult=true;
     }
     private void Filter(DemoResult result)
     {

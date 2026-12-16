@@ -148,6 +148,7 @@ internal sealed class Cs2DemoControl
         throw new TimeoutException("CS2 n'a pas confirmé le tick de départ. Consulte Diagnostics/capture.log.");
     }
     internal Task RestoreDeathnoticesAsync(CancellationToken token)=>SendAsync("cl_drawhud_force_deathnotices 1",token);
+    internal Task StopPlaybackAsync(CancellationToken token)=>SendAsync("demo_pause",token);
     internal Task ResumeAsync(CancellationToken token)=>SendAsync("demo_resume",token);
     internal async Task PauseAsync(DemoSegment segment,CancellationToken token)
     {

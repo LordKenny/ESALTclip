@@ -14,3 +14,21 @@ Check(silence.Bpm is null&&silence.Onsets.Length==0,"silence");
 var clicks=MusicAnalyzer.Analyze(Enumerable.Range(0,16000*12).Select(i=>i%8000<160?(float)Math.Sin(i*0.9):0f),16000);
 Check(clicks.Onsets.Length>=8,"onsets");
 Console.WriteLine("EditMaker smoke passed");
+
+var root=Path.Combine(Path.GetTempPath(),"esalt-cache-test-"+Guid.NewGuid().ToString("N"));
+try
+{
+    var cache=new CaptureCache(root,new string('A',64),new(1920,1080));
+    var segment=plan[0];
+    Check(!await cache.IsReadyAsync(segment,default),"empty cache");
+    string pending=cache.Temporary(segment);
+    await File.WriteAllBytesAsync(pending,[1,2,3,4]);
+    await cache.CommitAsync(segment,pending,false,default);
+    Check(await cache.IsReadyAsync(segment,default),"cache committed");
+    Check(await new CaptureCache(root,new string('A',64),new(1920,1080)).IsReadyAsync(segment,default),"cache reopen");
+    Check(!await new CaptureCache(root,new string('A',64),new(1280,720)).IsReadyAsync(segment,default),"profile invalidation");
+    await File.WriteAllBytesAsync(cache.Video(segment),[4,3,2,1]);
+    Check(!await cache.IsReadyAsync(segment,default),"corruption detected");
+}
+finally{Directory.Delete(root,true);}
+Console.WriteLine("EditMaker capture cache smoke passed");
