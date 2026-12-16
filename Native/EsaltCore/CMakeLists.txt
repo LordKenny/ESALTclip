@@ -40,3 +40,10 @@ add_test(NAME abi COMMAND EsaltCoreSmoke --abi)
 
 # Standalone offline compositing experiments; does not change replay ABI.
 add_subdirectory(../EsaltEditCore EsaltEditCore)
+
+# Native window-scoped capture for Edit Maker, sharing NVENC and the MP4 writer.
+add_executable(EsaltEditCapture edit_capture.cpp nvenc.cpp)
+target_include_directories(EsaltEditCapture PRIVATE "${NV_CODEC_HEADERS}/include")
+target_compile_features(EsaltEditCapture PRIVATE cxx_std_20)
+target_compile_definitions(EsaltEditCapture PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(EsaltEditCapture PRIVATE EsaltCoreMedia d3d11 dxgi windowsapp)

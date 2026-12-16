@@ -97,7 +97,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           if (!(Test-Path "$env:RUNNER_TEMP/esalt-publish/ESALTClip.exe")) { throw 'Executable missing' }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/NativeCore" | Out-Null
-          Copy-Item "$env:RUNNER_TEMP/esalt-native/Release/EsaltCore.dll","$env:RUNNER_TEMP/esalt-native/Release/EsaltCoreWorker.exe" "$env:RUNNER_TEMP/esalt-publish/NativeCore"
+          Copy-Item "$env:RUNNER_TEMP/esalt-native/Release/EsaltCore.dll","$env:RUNNER_TEMP/esalt-native/Release/EsaltCoreWorker.exe","$env:RUNNER_TEMP/esalt-native/Release/EsaltEditCapture.exe" "$env:RUNNER_TEMP/esalt-publish/NativeCore"
           if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP/esalt-publish/Assets/easteregg.wav" -PathType Leaf)) { throw "Required audio asset missing from publish output" }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/esalt-publish/Highlights" | Out-Null
           Copy-Item "$env:RUNNER_TEMP/EsaltDemoParser.exe","Native/EsaltDemoParser/demoinfocs-LICENSE.txt" "$env:RUNNER_TEMP/esalt-publish/Highlights"
