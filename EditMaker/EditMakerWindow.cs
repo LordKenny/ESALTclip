@@ -35,9 +35,9 @@ internal sealed class EditMakerWindow : Window
         Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         panel.Children.Add(new TextBlock{Text="ESALT EDIT MAKER",FontSize=26,FontWeight=FontWeights.Bold});
         panel.Children.Add(new TextBlock{Text=$"{Path.GetFileName(demo)} · {_actions.Length} actions · "+(result.AllActions is null?"ancien parseur : réimporte pour les 1K":"match complet"),Margin=new Thickness(0,8,0,8)});
-        panel.Children.Add(_player);_player.Items.Add("Tous les joueurs");foreach(var p in result.Players)_player.Items.Add(p);_player.DisplayMemberPath="Name";
+        panel.Children.Add(_player);
         // Use explicit player labels; keep IDs independent of display names.
-        _player.DisplayMemberPath="";_player.Items.Clear();_player.Items.Add("Tous les joueurs");
+        _player.Items.Add("Tous les joueurs");
         foreach(var p in result.Players)_player.Items.Add(p.Name+" · "+p.Id);
         _player.SelectionChanged+=(_,_)=>Filter(result);_player.SelectedIndex=0;
         panel.Children.Add(_list);
@@ -79,9 +79,10 @@ internal sealed class EditMakerWindow : Window
     }
     private static IEnumerable<float> Mono(AudioFileReader reader)
     {
-        int channels=reader.WaveFormat.Channels;var samples=new float[channels*2048];int count;
+        int channels=reader.WaveFormat.Channels;int frameBytes=checked(channels*4);var samples=new byte[frameBytes*2048];int count;
+        if(reader.WaveFormat.BitsPerSample!=32||reader.WaveFormat.Encoding!=WaveFormatEncoding.IeeeFloat)throw new InvalidOperationException("Format PCM flottant requis.");
         while((count=reader.Read(samples,0,samples.Length))>0)
-            for(int i=0;i+channels<=count;i+=channels){float sum=0;for(int j=0;j<channels;j++)sum+=samples[i+j];yield return sum/channels;}
+            for(int i=0;i+frameBytes<=count;i+=frameBytes){float sum=0;for(int j=0;j<channels;j++)sum+=BitConverter.ToSingle(samples,i+j*4);yield return sum/channels;}
     }
     private async void Save_Click(object sender,RoutedEventArgs e)
     {
