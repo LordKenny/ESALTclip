@@ -130,17 +130,18 @@ HRESULT ProcessTrack::start(uint64_t epoch,uint32_t volume){
     try{
         thread_=std::thread([this,epoch,volume]{
             auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-            if(FAILED(com)){std::fprintf(stderr,"Process audio COM failed: %08x\n",unsigned(com));initialAttemptDone_=true;return;}
+            if(FAILED(com)){lastError_=com;std::fprintf(stderr,"Process audio COM failed: %08x\n",unsigned(com));initialAttemptDone_=true;return;}
             DWORD active=0,previous=0;
             auto retry=std::chrono::steady_clock::now();
             while(!stop_){
                 DWORD pid=wanted_.load();
                 if(pid!=active){
-                    capture.stop();active=0;
+                    connectedPid_=0;capture.stop();active=0;
                     if(pid!=previous){retry=std::chrono::steady_clock::now();previous=pid;}
                     if(pid && std::chrono::steady_clock::now()>=retry){
                         auto hr=capture.openProcess(pid,volume);
-                        if(SUCCEEDED(hr)){active=pid;}
+                        lastError_=hr;
+                        if(SUCCEEDED(hr)){active=pid;connectedPid_=pid;}
                         initialAttemptDone_=true;
                         if(FAILED(hr))
                         {std::fprintf(stderr,"Process audio PID=%lu: 0x%08x\n",static_cast<unsigned long>(pid),unsigned(hr));capture.stop();retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
@@ -148,10 +149,11 @@ HRESULT ProcessTrack::start(uint64_t epoch,uint32_t volume){
                 }
                 if(active){
                     WaitForSingleObject(capture.event(),25);
-                    if(FAILED(capture.pump(epoch))){capture.stop();active=0;retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
+                    auto hr=capture.pump(epoch);
+                    if(FAILED(hr)){lastError_=hr;connectedPid_=0;capture.stop();active=0;retry=std::chrono::steady_clock::now()+std::chrono::seconds(2);}
                 }else std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
-            capture.stop();CoUninitialize();
+            connectedPid_=0;capture.stop();CoUninitialize();
         });
         return S_OK;
     }catch(...){return E_FAIL;}

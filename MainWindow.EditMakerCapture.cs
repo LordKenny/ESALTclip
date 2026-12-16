@@ -13,8 +13,9 @@ public partial class MainWindow
     private async Task<bool> StartEditCaptureIfQueuedAsync()
     {
         if(_editCaptureRequest is not { } request)return false;
-        if(_demoRenderCancellation is null||_demoClipCancellation is not null)return true;
-        if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting||_shutdownInProgress||_closeRequested)return true;
+        if(_demoRenderCancellation is null){DemoClipStatus.Text="Lance la session CS2 depuis ESALT avant F8.";return true;}
+        if(_demoClipCancellation is not null)return true;
+        if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting||_shutdownInProgress||_closeRequested){DemoClipStatus.Text="Capture occupée : termine les autres opérations avant F8.";return true;}
         if(!string.Equals(request.Demo,_demoPath,StringComparison.OrdinalIgnoreCase)||_demoResult is not { } result)
         {_editCaptureRequest=null;DemoClipStatus.Text="Démo changée : sélectionne à nouveau les captures.";return true;}
         if(DemoRenderResolution.SelectedItem is not ComboBoxItem item||item.Tag is not string resolution)return true;
@@ -23,6 +24,8 @@ public partial class MainWindow
         {
             using var game=DemoClipExporter.Game();
             if(!DemoClipExporter.IsForeground(game.Id))return true;
+            CaptureDiagnostics.Reset("Edit Maker native queue");
+            CaptureDiagnostics.Write($"Edit Maker: F8 received, {request.Segments.Length} segments, profile {width}x{height}");
             var control=new Cs2DemoControl(game.Id);
             var names=result.Players.ToDictionary(p=>p.Id,p=>p.Name);
             foreach(var segment in request.Segments)

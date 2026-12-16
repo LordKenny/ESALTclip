@@ -6,3 +6,5 @@
 5. The Stop capture button cancels at any point; F8 retries missing segments. A completed segment is kept under LocalAppData/ClipForge/EditCaptureCache using demo SHA-256, player, ticks, resolution and engine version. After an application crash, re-import the same demo and prepare the same actions to reuse completed captures. No automatic job restoration yet.
 6. POV selection is requested, not verified by the game controller. Observe the actual POV on each segment. Cache metadata explicitly marks POV unverified. Timing between demo_resume and worker START is approximate; compare first/last shots and audio on local hardware. Native capture is experimental, not ready for a public release.
 7. Captures are source segments, not yet individually assembled highlights or a music montage. The JSON timeline export remains independent.
+
+Preview 2: readiness is based on the process audio client successfully starting, not on audio packets before demo_resume. Silent missing tail is zero-filled, logged, and never replaced with desktop audio. If F8 does not advance, inspect the new diagnostic stages in %LOCALAPPDATA%/ClipForge/Diagnostics/capture.log.

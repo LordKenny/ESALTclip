@@ -111,6 +111,7 @@ void requireForeground(HWND hwnd,DWORD pid){
 int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
     constexpr uint32_t fps=60,qp=23,MiB=1024u*1024u;
     requireForeground(hwnd,pid);
+    std::fprintf(stderr,"Edit capture: opening WGC window\n");
     WindowCapture cap;cap.open(hwnd);
     auto until=Clock::now()+std::chrono::seconds(5);
     while(!cap.poll()){
@@ -118,6 +119,7 @@ int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
         if(Clock::now()>until)throw hresult_error(E_FAIL,L"No initial window frame");
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    std::fprintf(stderr,"Edit capture: WGC ready %ux%u; opening NVENC\n",cap.width,cap.height);
     Nvenc encoder;
     check_hresult(encoder.start(cap.device.Get(),cap.texture.Get(),cap.width,cap.height,fps,qp));
     void* raw{};
@@ -127,12 +129,18 @@ int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
     auto epoch=esalt_qpc100ns();
     ProcessTrack audio(int64_t(seconds+20)*48000);
     audio.target(pid);check_hresult(audio.start(epoch,100));
-    until=Clock::now()+std::chrono::seconds(8);
-    while(!audio.capture.hasAudioPacket()){
+    std::fprintf(stderr,"Edit capture: waiting for audio connection, not packets\n");
+    until=Clock::now()+std::chrono::seconds(12);
+    while(!audio.connected()){
         requireForeground(hwnd,pid);cap.poll();
-        if(Clock::now()>until)throw hresult_error(E_FAIL,L"No process audio packets");
+        if(Clock::now()>until){
+            auto hr=audio.lastError();
+            throw hresult_error(FAILED(hr)?hr:HRESULT_FROM_WIN32(ERROR_TIMEOUT),L"Process audio activation failed");
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
+    // A paused demo may never emit packets. The initialized WASAPI client is sufficient.
+    std::fprintf(stderr,"Edit capture: audio connected (packets=%d); READY\n",int(audio.capture.hasAudioPacket()));
     std::cout<<"READY "<<cap.width<<" "<<cap.height<<std::endl;
     std::string command;
     if(!std::getline(std::cin,command)||command!="START")return 3;
@@ -140,11 +148,13 @@ int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
     cap.poll();
     auto start=Clock::now();
     uint64_t audioOffset=(esalt_qpc100ns()-epoch)*48000/10000000;
+    std::fprintf(stderr,"Edit capture: START received\n");
     uint64_t updates=0,late=0;
     for(uint64_t i=0;i<frames;++i){
         auto deadline=start+std::chrono::microseconds(i*1000000/fps);
         std::this_thread::sleep_until(deadline);
         requireForeground(hwnd,pid);
+        if(!audio.connected())throw hresult_error(E_FAIL,L"Process audio disconnected during capture");
         if(Clock::now()-deadline>std::chrono::milliseconds(250))throw hresult_error(E_FAIL,L"Capture cannot maintain frame timing");
         if(Clock::now()-deadline>std::chrono::milliseconds(16))++late;
         if(cap.poll())++updates;
@@ -159,9 +169,14 @@ int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
     auto required=audioOffset+uint64_t(frames)*48000/fps;
     // Allow the last WASAPI packet to arrive before freezing the audio ring.
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    if(!audio.connected())throw hresult_error(E_FAIL,L"Process audio disconnected before export");
     audio.stop();
     auto pcm=audio.capture.snapshot();
-    if(pcm.end()<int64_t(required))throw hresult_error(E_FAIL,L"Process audio tail incomplete");
+    // WASAPI loopback may omit silent periods, including the final paused tail.
+    // AudioRing.copyFrames zero-fills uncovered ranges; never substitute system audio.
+    if(pcm.end()<int64_t(required))
+        std::fprintf(stderr,"Edit capture: silent/unreported audio tail %lld frames; zero-filled\n",(long long)(int64_t(required)-pcm.end()));
+    if(!pcm.end())std::fprintf(stderr,"Edit capture: no process packets during this segment; audio track is silent\n");
     std::fprintf(stderr,"Edit capture: frames=%u updates=%llu late=%llu audioEnd=%lld offset=%llu\n",frames,
         (unsigned long long)updates,(unsigned long long)late,(long long)pcm.end(),(unsigned long long)audioOffset);
     check_hresult(esalt_write_mp4(path,raw,cap.width,cap.height,fps,&pcm,nullptr,audioOffset));

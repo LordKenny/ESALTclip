@@ -11,8 +11,9 @@ public partial class MainWindow
     private Task? _demoClipTask;
     private void DemoRecordHighlight_Click(object sender,RoutedEventArgs e)
     {
-        if(_demoRenderCancellation is null||DemoActionsList.SelectedItem is not DemoAction)return;
-        _editCaptureRequest=null;
+        if(_demoRenderCancellation is null)return;
+        if(_editCaptureRequest is not null){DemoClipStatus.Text="File Edit Maker conservée : retourne dans CS2 puis F8.";return;}
+        if(DemoActionsList.SelectedItem is not DemoAction)return;
         DemoClipStatus.Text="Retourne dans CS2. Démo chargée, console et barre de lecture masquées, appuie sur F8.";
     }
     private async Task StartAutomaticHighlightAsync()

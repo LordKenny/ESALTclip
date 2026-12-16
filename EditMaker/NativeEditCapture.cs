@@ -33,6 +33,7 @@ internal static class NativeEditCapture
         string exe=Path.Combine(AppContext.BaseDirectory,"NativeCore","EsaltEditCapture.exe");
         if(!File.Exists(exe))throw new FileNotFoundException("Worker Edit Capture absent. Aucun fallback FFmpeg.",exe);
         await control.WaitForForegroundAsync(status,token);
+        status($"Positionnement de la démo au tick {ticks.StartTick}…");
         await control.SeekAsync(ticks,player,false,token);
         using var game=DemoClipExporter.Game();
         control.RequireForeground();
@@ -41,6 +42,7 @@ internal static class NativeEditCapture
             ((int)Math.Round(ticks.Duration*profile.Fps)).ToString(CultureInfo.InvariantCulture),output})psi.ArgumentList.Add(value);
         using var process=Process.Start(psi)??throw new InvalidOperationException("Worker Edit Capture indisponible.");
         var stderr=BoundedToolOutput.ReadAsync(process.StandardError,16384,keepTail:true);
+        bool resumed=false;
         try
         {
             status("Initialisation WGC + NVENC + audio CS2…");
@@ -49,23 +51,29 @@ internal static class NativeEditCapture
             // Dispatch START immediately before demo_resume. This is a prototype clock
             // alignment; the command and WGC timing must be measured locally.
             await process.StandardInput.WriteLineAsync("START");await process.StandardInput.FlushAsync();
-            await control.ResumeAsync(token);
+            await control.ResumeAsync(token);resumed=true;
+            CaptureDiagnostics.Write("Edit Capture: demo_resume dispatched");
             status($"Capture native {player} · {ticks.Duration:0.0}s");
             if(await LineAsync(process,control,TimeSpan.FromSeconds(ticks.Duration+8),token)!="CAPTURED")
                 throw new InvalidOperationException("Fin de capture non confirmée.");
-            await control.PauseAsync(ticks,token);
+            await control.PauseAsync(ticks,token);resumed=false;
             status("Assemblage MP4/AAC natif…");
             string? saved=await process.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromMinutes(2),token);
             await process.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10),token);
             if(saved!="SAVED"||process.ExitCode!=0||!File.Exists(output)||new FileInfo(output).Length==0)
                 throw new InvalidOperationException("Le worker n'a pas finalisé le MP4.");
         }
+        catch(Exception ex) when(ex is not OperationCanceledException && process.HasExited)
+        {
+            var detail=(await stderr).Text;
+            throw new InvalidOperationException(ex.Message+" · Worker: "+(string.IsNullOrWhiteSpace(detail)?$"exit {process.ExitCode}":detail.Trim()),ex);
+        }
         finally
         {
             if(!process.HasExited)process.Kill(true);
             await process.WaitForExitAsync();
             CaptureDiagnostics.Write("Edit Capture: "+(await stderr).Text);
-            if(control.Foreground())
+            if(resumed&&control.Foreground())
                 try{await control.StopPlaybackAsync(CancellationToken.None);}catch(Exception ex){CaptureDiagnostics.Write("Edit Capture pause: "+ex.Message);}
         }
     }

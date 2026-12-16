@@ -53,6 +53,8 @@ class ProcessTrack {
     std::atomic<DWORD> wanted_{};
     std::atomic<bool> stop_{};
     std::atomic<bool> initialAttemptDone_{};
+    std::atomic<DWORD> connectedPid_{};
+    std::atomic<HRESULT> lastError_{S_OK};
     std::thread thread_;
 public:
     AudioCapture capture;
@@ -60,6 +62,8 @@ public:
     ~ProcessTrack(){stop();}
     void target(DWORD pid){wanted_=pid;}
     bool primed(){return !wanted_.load() || initialAttemptDone_.load();}
+    bool connected() const {auto pid=wanted_.load();return pid!=0&&connectedPid_.load()==pid;}
+    HRESULT lastError() const {return lastError_.load();}
     HRESULT start(uint64_t epoch,uint32_t volume);
     void stop(){stop_=true;if(thread_.joinable())thread_.join();}
 };

@@ -31,7 +31,7 @@ public partial class MainWindow
         if(DemoImportKillfeedButton is not null)DemoImportKillfeedButton.IsEnabled=_demoClipCancellation is null;
         if(DemoRecordHighlightButton is not null)
         {
-            DemoRecordHighlightButton.IsEnabled=active&&_demoClipCancellation is null&&DemoActionsList?.SelectedItem is DemoAction&&Cs2DemoSession.IsGameRunning();
+            DemoRecordHighlightButton.IsEnabled=active&&_demoClipCancellation is null&&(_editCaptureRequest is not null||DemoActionsList?.SelectedItem is DemoAction)&&Cs2DemoSession.IsGameRunning();
             DemoCancelRecordButton.IsEnabled=_demoClipCancellation is not null;
         }
     }
