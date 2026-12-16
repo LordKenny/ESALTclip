@@ -112,6 +112,13 @@ public partial class MainWindow
         UpdateDemoRenderControls();
     }
 
+    private void OpenEditMaker_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoResult is not { } result || _demoPath is null){DemoStatusText.Text="Importe une démo avant Edit Maker.";return;}
+        var window=new ClipForge.EditMaker.EditMakerWindow(_demoPath,result){Owner=this};
+        window.ShowDialog();
+    }
+
     private void DemoCancel_Click(object sender,RoutedEventArgs e)=>_demoCancellation?.Cancel();
 
     private DemoAction[] SelectedDemoActions()=>_demoResult is { } result&&DemoPlayerCombo.SelectedItem is DemoPlayer player
@@ -178,3 +185,4 @@ public partial class MainWindow
         catch(Exception ex){DemoStatusText.Text=ex.Message;}
     }
 }
+

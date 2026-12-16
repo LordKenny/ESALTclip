@@ -1,0 +1,105 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using ClipForge.Highlights;
+using NAudio.Wave;
+
+namespace ClipForge.EditMaker;
+
+internal sealed class EditMakerWindow : Window
+{
+    private readonly string _demo;
+    private readonly RankedAction[] _actions;
+    private readonly ListBox _list=new(){SelectionMode=SelectionMode.Extended,Height=350};
+    private readonly ComboBox _player=new(),_preset=new(),_duration=new();
+    private readonly TextBox _offset=new(){Text="0"};
+    private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly Button _musicButton=new(){Content="Importer musique (MP3 / WAV)"};
+    private readonly Button _save=new(){Content="Exporter le projet JSON"};
+    private string? _music;private MusicAnalysis? _analysis;private double _musicDuration;
+    private CancellationTokenSource? _analysisCts;
+    private sealed record Item(RankedAction Value)
+    {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
+    internal EditMakerWindow(string demo,DemoResult result)
+    {
+        _demo=demo;Title="ESALT Clip — Edit Maker (prototype de planification)";Width=900;Height=690;MinWidth=650;MinHeight=450;
+        Background=new SolidColorBrush(Color.FromRgb(20,23,33));Foreground=Brushes.White;
+        var names=result.Players.ToDictionary(p=>p.Id,p=>p.Name);
+        _actions=(result.AllActions??result.Actions).Where(a=>a.KillTicks.Length>0&&double.IsFinite(a.TickRate)&&a.TickRate>=16&&a.TickRate<=256)
+            .Select(a=>new EditAction(a.PlayerId,names.GetValueOrDefault(a.PlayerId,a.PlayerId),a.Round,a.TickRate,
+                a.KillTicks.Select(t=>{var k=a.KillNotices.FirstOrDefault(x=>x.Tick==t);return new EditKill(t,k?.Weapon??"",k?.Headshot??false,k?.Smoke??false,k?.Penetrate??false,k?.NoScope??false);}).ToArray()))
+            .Select(EditPlanning.Rank).OrderByDescending(a=>a.Score).ToArray();
+        var panel=new StackPanel{Margin=new Thickness(22)};
+        Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        panel.Children.Add(new TextBlock{Text="ESALT EDIT MAKER",FontSize=26,FontWeight=FontWeights.Bold});
+        panel.Children.Add(new TextBlock{Text=$"{Path.GetFileName(demo)} · {_actions.Length} actions · "+(result.AllActions is null?"ancien parseur : réimporte pour les 1K":"match complet"),Margin=new Thickness(0,8,0,8)});
+        panel.Children.Add(_player);_player.Items.Add("Tous les joueurs");foreach(var p in result.Players)_player.Items.Add(p);_player.DisplayMemberPath="Name";
+        // Use explicit player labels; keep IDs independent of display names.
+        _player.DisplayMemberPath="";_player.Items.Clear();_player.Items.Add("Tous les joueurs");
+        foreach(var p in result.Players)_player.Items.Add(p.Name+" · "+p.Id);
+        _player.SelectionChanged+=(_,_)=>Filter(result);_player.SelectedIndex=0;
+        panel.Children.Add(_list);
+        var all=new Button{Content="Sélectionner toutes les actions affichées"};all.Click+=(_,_)=>_list.SelectAll();panel.Children.Add(all);
+        panel.Children.Add(_musicButton);_musicButton.Click+=Music_Click;
+        panel.Children.Add(new TextBlock{Text="Preset (paramètre de projet, rendu non disponible)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
+        panel.Children.Add(new TextBlock{Text="Durée cible (secondes)"});_duration.ItemsSource=new[]{15,20,25,30};_duration.SelectedIndex=1;panel.Children.Add(_duration);
+        panel.Children.Add(new TextBlock{Text="Début musique (secondes)"});panel.Children.Add(_offset);
+        panel.Children.Add(_save);_save.Click+=Save_Click;panel.Children.Add(_status);
+        _status.Text="Analyse musicale et plan de capture/timeline uniquement. Capture native, effets et export MP4 non intégrés.";
+        Closed+=(_,_)=>_analysisCts?.Cancel();
+    }
+    private void Filter(DemoResult result)
+    {
+        int i=_player.SelectedIndex;
+        _list.ItemsSource=_actions.Where(x=>i<=0||x.Action.PlayerId==result.Players[i-1].Id).Select(x=>new Item(x)).ToArray();
+    }
+    private async void Music_Click(object sender,RoutedEventArgs e)
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Audio (*.wav;*.mp3)|*.wav;*.mp3"};
+        if(dialog.ShowDialog(this)!=true)return;
+        _musicButton.IsEnabled=false;_save.IsEnabled=false;_analysis=null;_music=null;
+        using var cts=new CancellationTokenSource();_analysisCts=cts;
+        try
+        {
+            _status.Text="Analyse FFT en cours…";
+            var analysis=await Task.Run(()=>
+            {
+                using var reader=new AudioFileReader(dialog.FileName);
+                var result=MusicAnalyzer.Analyze(Mono(reader),reader.WaveFormat.SampleRate,cts.Token);
+                return (result,Math.Min(300,reader.TotalTime.TotalSeconds));
+            },cts.Token);
+            _analysis=analysis.result;_musicDuration=analysis.Item2;_music=dialog.FileName;
+            _status.Text=$"BPM estimé : {_analysis.Bpm?.ToString("0.0")??"indéterminé"} · {_analysis.Onsets.Length} transitoires · {_analysis.Beats.Length} beats. Analyse limitée aux 300 premières secondes.";
+        }
+        catch(OperationCanceledException){}
+        catch(Exception ex){_status.Text=ex.Message;}
+        finally{_analysisCts=null;_musicButton.IsEnabled=true;_save.IsEnabled=true;}
+    }
+    private static IEnumerable<float> Mono(AudioFileReader reader)
+    {
+        int channels=reader.WaveFormat.Channels;var samples=new float[channels*2048];int count;
+        while((count=reader.Read(samples,0,samples.Length))>0)
+            for(int i=0;i+channels<=count;i+=channels){float sum=0;for(int j=0;j<channels;j++)sum+=samples[i+j];yield return sum/channels;}
+    }
+    private async void Save_Click(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            if(_music is null||_analysis is null)throw new InvalidOperationException("Importe une musique.");
+            var actions=_list.SelectedItems.Cast<Item>().Select(x=>x.Value).ToArray();
+            if(actions.Length==0)throw new InvalidOperationException("Sélectionne les actions.");
+            if(!double.TryParse(_offset.Text,out double offset)||!double.IsFinite(offset)||offset<0)throw new InvalidOperationException("Offset invalide.");
+            int duration=(int)_duration.SelectedItem;
+            if(offset+duration>_musicDuration)throw new InvalidOperationException("Passage musical hors durée analysée.");
+            string preset=(string)_preset.SelectedItem;
+            var project=new EditProject(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+            var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Projet ESALT (*.json)|*.json",FileName="ESALT-edit.json"};
+            if(dialog.ShowDialog(this)!=true)return;
+            await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(project,new JsonSerializerOptions{WriteIndented=true}));
+            _status.Text=$"Projet enregistré : {project.CapturePlan.Length} segments, {project.Timeline.Length} impacts planifiés. Aucun rendu vidéo effectué.";
+        }
+        catch(Exception ex){_status.Text=ex.Message;}
+    }
+}

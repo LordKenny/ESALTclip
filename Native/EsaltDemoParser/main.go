@@ -46,7 +46,7 @@ type Action struct {
  KillNotices []KillNotice `json:"killNotices"`
  TickRate float64 `json:"tickRate"`
 }
-type Result struct { Players []Player `json:"players"`; Actions []Action `json:"actions"` }
+type Result struct { Players []Player `json:"players"`; Actions []Action `json:"actions"`; AllActions []Action `json:"allActions"` }
 type groupKey struct { id string; serial int }
 type analyzer struct { players map[string]*Player; groups map[groupKey]*Action; serial int }
 func newAnalyzer() *analyzer {return &analyzer{players:map[string]*Player{},groups:map[groupKey]*Action{}}}
@@ -77,11 +77,12 @@ func (a *analyzer) kill(id string,round,tick,frame int,seconds float64,headshot 
  if weapon!=""{found:=false;for _,w:=range g.Weapons{if w==weapon{found=true;break}};if !found{g.Weapons=append(g.Weapons,weapon)}}
 }
 func (a *analyzer) result() Result {
- r:=Result{Players:[]Player{},Actions:[]Action{}}
+ r:=Result{Players:[]Player{},Actions:[]Action{},AllActions:[]Action{}}
  for _,p:=range a.players{r.Players=append(r.Players,*p)}
- for _,g:=range a.groups{if g.Kills>=2{r.Actions=append(r.Actions,*g)}}
+ for _,g:=range a.groups{r.AllActions=append(r.AllActions,*g);if g.Kills>=2{r.Actions=append(r.Actions,*g)}}
  sort.Slice(r.Players,func(i,j int)bool{return r.Players[i].ID<r.Players[j].ID})
  sort.Slice(r.Actions,func(i,j int)bool{if r.Actions[i].FirstFrame==r.Actions[j].FirstFrame{return r.Actions[i].PlayerID<r.Actions[j].PlayerID};return r.Actions[i].FirstFrame<r.Actions[j].FirstFrame})
+ sort.Slice(r.AllActions,func(i,j int)bool{if r.AllActions[i].FirstFrame==r.AllActions[j].FirstFrame{return r.AllActions[i].PlayerID<r.AllActions[j].PlayerID};return r.AllActions[i].FirstFrame<r.AllActions[j].FirstFrame})
  return r
 }
 func side(p *common.Player) string {
@@ -111,6 +112,7 @@ func analyze(f io.Reader)(Result,error){
  rememberPlaying()
  r:=a.result()
  for i:=range r.Actions {r.Actions[i].TickRate=p.TickRate()}
+ for i:=range r.AllActions {r.AllActions[i].TickRate=p.TickRate()}
  return r,nil
 }
 func unpack(input,output string) error {

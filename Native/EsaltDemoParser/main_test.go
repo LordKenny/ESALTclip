@@ -12,6 +12,7 @@ func TestGroupsByPlayerAndRound(t *testing.T){
  a.serial=2
  a.kill("1",2,400,40,4,false,"AK-47")
  r:=a.result()
+ if len(r.AllActions)!=3||r.AllActions[2].Kills!=1{t.Fatal(r.AllActions)}
  if len(r.Players)!=2||len(r.Actions)!=2{t.Fatalf("unexpected result %+v",r)}
  if r.Actions[0].PlayerID!="1"||r.Actions[0].Kills!=2||r.Actions[0].Headshots!=1||r.Actions[0].LastFrame!=20{t.Fatal(r.Actions[0])}
  if r.Actions[1].PlayerID!="2"||r.Actions[1].Kills!=2{t.Fatal(r.Actions[1])}

@@ -31,4 +31,7 @@ internal sealed record DemoAction(string PlayerId,int Round,int Kills,int Headsh
     public string TimeLabel => $"{TimeSpan.FromSeconds(Math.Max(0,StartSeconds)):hh\\:mm\\:ss} – {TimeSpan.FromSeconds(Math.Max(0,EndSeconds)):hh\\:mm\\:ss}";
     public string Detail => $"{Headshots} HS · {string.Join(", ",Weapons)} · tick {FirstTick}–{LastTick}";
 }
-internal sealed record DemoResult(DemoPlayer[] Players,DemoAction[] Actions);
+internal sealed record DemoResult(DemoPlayer[] Players,DemoAction[] Actions)
+{
+    public DemoAction[]? AllActions { get; init; }
+}
