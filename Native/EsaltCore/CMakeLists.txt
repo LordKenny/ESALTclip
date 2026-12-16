@@ -37,3 +37,6 @@ add_test(NAME recovery COMMAND EsaltCoreRecoveryTests)
 add_test(NAME audio COMMAND EsaltCoreAudioTests)
 add_test(NAME replay COMMAND EsaltCoreReplayTests)
 add_test(NAME abi COMMAND EsaltCoreSmoke --abi)
+
+# Standalone offline compositing experiments; does not change replay ABI.
+add_subdirectory(../EsaltEditCore EsaltEditCore)

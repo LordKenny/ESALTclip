@@ -1,0 +1,8 @@
+add_library(EsaltEditCore STATIC compositor.cpp)
+target_compile_features(EsaltEditCore PUBLIC cxx_std_17)
+target_compile_definitions(EsaltEditCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(EsaltEditCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(EsaltEditCore PUBLIC d3d11 d3dcompiler)
+add_executable(EsaltEditCoreSmoke smoke.cpp)
+target_link_libraries(EsaltEditCoreSmoke PRIVATE EsaltEditCore)
+add_test(NAME edit_core_warp COMMAND EsaltEditCoreSmoke)
