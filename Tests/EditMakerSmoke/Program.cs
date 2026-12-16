@@ -38,3 +38,12 @@ Check(renderShots[0].First==0&&renderShots[^1].End==900,"render covers full dura
 Check(renderShots.Zip(renderShots.Skip(1)).All(x=>x.First.End==x.Second.First),"no gaps");
 Check(renderShots.All(s=>Math.Abs(s.Source(s.Impact)-s.Kill)<1e-8&&s.Source(s.First)>=0&&s.Source(s.End)<=(s.Segment.EndTick-s.Segment.StartTick)/s.Segment.TickRate),"source bounds and impact timing");
 Console.WriteLine("EditMaker render timeline smoke passed");
+
+var dropProject=new EditProject(1,"demo","music",0,15,"Smooth",plan,timeline);
+var target=RenderTimeline.DropTarget(dropProject,0);
+var outgoing=renderShots[0];
+Check(target.Frames>=15&&target.Frames<=36&&target.Tick>outgoing.Segment.StartTick&&target.Tick<outgoing.Segment.EndTick,"drop target");
+Check(target.Tick==outgoing.Segment.StartTick+(int)Math.Round(outgoing.Source(outgoing.End-target.Frames)*outgoing.Segment.TickRate),"drop tick source mapping");
+bool rejected=false;try{RenderTimeline.DropTarget(dropProject,renderShots.Length-1);}catch(ArgumentException){rejected=true;}
+Check(rejected,"no drop after last shot");
+Console.WriteLine("EditMaker drop planning smoke passed");

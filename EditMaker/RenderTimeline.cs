@@ -9,6 +9,16 @@ internal sealed record RenderShot(EditSegment Segment,int First,int Impact,int E
 internal static class RenderTimeline
 {
     internal const int Fps=60;
+    internal static ViewmodelDropTarget DropTarget(EditProject project,int shotIndex)
+    {
+        var shots=Build(project);
+        if(shotIndex<0||shotIndex>=shots.Length-1)throw new ArgumentException("Choisis un plan avant le dernier.");
+        var shot=shots[shotIndex];
+        int frames=Math.Min(36,shot.End-shot.Impact-6);
+        if(frames<15)throw new InvalidOperationException("Pas assez de temps après le kill pour la transition.");
+        int tick=checked(shot.Segment.StartTick+(int)Math.Round(shot.Source(shot.End-frames)*shot.Segment.TickRate));
+        return new(shotIndex,frames,tick,shot.Segment.PlayerId,shot.Segment.Round);
+    }
     internal static RenderShot[] Build(EditProject project)
     {
         if(project.Duration<15||project.Duration>30||!double.IsFinite(project.Duration))throw new ArgumentException("Durée invalide.");

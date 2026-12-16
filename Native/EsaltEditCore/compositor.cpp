@@ -4,19 +4,20 @@
 using Microsoft::WRL::ComPtr;
 namespace esalt::edit {
 static const char shader[]=R"hlsl(
-cbuffer Params : register(b0) { float2 shift; float rotation; float zoom; float opacity; float flash; float noise; float edge; };
+cbuffer Params : register(b0) { float2 shift; float rotation; float zoom; float opacity; float flash; float noise; float edge; float worldOpacity; float3 padding; };
 Texture2D source : register(t0); Texture2D background : register(t1); SamplerState samp : register(s0);
 struct V { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; };
 V vs(uint id:SV_VertexID) {
     V v; v.uv=float2((id<<1)&2,id&2); v.pos=float4(v.uv*float2(2,-2)+float2(-1,1),0,1); return v;
 }
 float4 ps(V v):SV_Target {
+    float3 world=background.Sample(samp,v.uv).rgb*saturate(worldOpacity);
     float2 uv=(v.uv-.5-shift)/max(zoom,.01);
     float s=sin(rotation),c=cos(rotation); uv=float2(c*uv.x+s*uv.y,-s*uv.x+c*uv.y)+.5;
-    if(any(uv<0)||any(uv>1))return float4(0,0,0,0);
+    if(any(uv<0)||any(uv>1))return float4(world,saturate(worldOpacity));
     float3 fg=source.Sample(samp,uv).rgb,bg=background.Sample(samp,uv).rgb;
     float3 d=abs(fg-bg);float a=(noise<0?1:smoothstep(noise,noise+max(edge,.0001),max(d.r,max(d.g,d.b))))*saturate(opacity);
-    return float4(saturate(fg+flash)*a,a);
+    return float4(saturate(fg+flash)*a+world*(1-a),a+saturate(worldOpacity)*(1-a));
 }
 )hlsl";
 HRESULT Compositor::initialize(ID3D11Device* d) {
@@ -42,7 +43,7 @@ HRESULT Compositor::initialize(ID3D11Device* d) {
 HRESULT Compositor::render(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* src,ID3D11ShaderResourceView* bg,ID3D11RenderTargetView* dst,unsigned w,unsigned h,const Parameters& p) {
     if(!ctx||!src||!bg||!dst||!w||!h||!vs_||!ps_||!constants_||!sampler_||!blend_||!depth_||!raster_||
        !std::isfinite(p.shiftX)||!std::isfinite(p.shiftY)||!std::isfinite(p.rotation)||!std::isfinite(p.zoom)||p.zoom<=0||
-       !std::isfinite(p.opacity)||!std::isfinite(p.flash)||!std::isfinite(p.maskNoise)||!std::isfinite(p.maskEdge))return E_INVALIDARG;
+       !std::isfinite(p.opacity)||!std::isfinite(p.flash)||!std::isfinite(p.maskNoise)||!std::isfinite(p.maskEdge)||!std::isfinite(p.worldOpacity))return E_INVALIDARG;
     ComPtr<ID3D11Resource> a,b,o;src->GetResource(&a);bg->GetResource(&b);dst->GetResource(&o);
     if(a.Get()==o.Get()||b.Get()==o.Get())return E_INVALIDARG;
     ctx->UpdateSubresource(constants_.Get(),0,nullptr,&p,0,0);
@@ -59,5 +60,5 @@ HRESULT Compositor::render(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* sr
     ID3D11ShaderResourceView* empty[]={nullptr,nullptr};ctx->PSSetShaderResources(0,2,empty);ctx->OMSetRenderTargets(0,nullptr,nullptr);
     return S_OK;
 }
-static_assert(sizeof(Parameters)==32,"HLSL constant-buffer layout");
+static_assert(sizeof(Parameters)==48,"HLSL constant-buffer layout");
 }

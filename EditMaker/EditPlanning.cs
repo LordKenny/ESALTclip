@@ -7,7 +7,12 @@ internal sealed record RankedAction(EditAction Action,double Score,string[] Tags
 internal sealed record MusicMarker(double Seconds,double Strength,double Bass);
 internal sealed record MusicAnalysis(double? Bpm,MusicMarker[] Onsets,double[] Beats);
 internal sealed record EditClip(string PlayerId,int Round,int StartTick,int EndTick,int KillTick,double TickRate,double Start,double Duration,double Impact,double Speed,string Effect);
-internal sealed record EditProject(int Schema,string Demo,string Music,double MusicStart,double Duration,string Preset,EditSegment[] CapturePlan,EditClip[] Timeline);
+internal sealed record EditProject(int Schema,string Demo,string Music,double MusicStart,double Duration,string Preset,EditSegment[] CapturePlan,EditClip[] Timeline)
+{
+    public ViewmodelDropSpec? Drop {get;init;}
+}
+internal sealed record ViewmodelDropTarget(int Shot,int Frames,int Tick,string PlayerId,int Round);
+internal sealed record ViewmodelDropSpec(ViewmodelDropTarget Target,string FullPng,string HiddenPng);
 
 internal static class EditPlanning
 {

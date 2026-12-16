@@ -56,6 +56,8 @@ internal static class NativeEditRender
                 if((n&4095)==0)token.ThrowIfCancellationRequested();
                 double t=n/48000.0,source=shot.Source(n/800.0);
                 double fade=Math.Clamp(Math.Min(n-start,end-1-n)/480.0,0,1);
+                if(project.Drop is { } drop&&drop.Target.Shot==i)
+                    fade*=Math.Clamp((end-1-n)/(drop.Target.Frames*800.0),0,1);
                 double musicFade=Math.Clamp(Math.Min(n,shots[^1].End*800-1-n)/2400.0,0,1);
                 for(int ch=0;ch<2;ch++)
                 {
@@ -69,6 +71,8 @@ internal static class NativeEditRender
     {
         if(!double.IsFinite(project.MusicStart)||project.MusicStart<0||project.MusicStart+project.Duration>300)throw new ArgumentException("Passage musical invalide.");
         var shots=RenderTimeline.Build(project);
+        if(project.Drop is { } drop&&(drop.Target!=RenderTimeline.DropTarget(project,drop.Target.Shot)||!File.Exists(drop.FullPng)||!File.Exists(drop.HiddenPng)))
+            throw new InvalidOperationException("Références Viewmodel Drop absentes ou timeline modifiée.");
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClipForge","EditCaptureCache");
         string hash=await CaptureCache.HashAsync(project.Demo,token);
         string[] videos=new string[shots.Length];
@@ -97,6 +101,8 @@ internal static class NativeEditRender
             var psi=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
             string N(double d)=>d.ToString("R",CultureInfo.InvariantCulture);
             foreach(string x in new[]{pending,pcm,shots[^1].End.ToString(CultureInfo.InvariantCulture),Math.Max(0,Array.IndexOf(new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"},project.Preset)).ToString(CultureInfo.InvariantCulture)})psi.ArgumentList.Add(x);
+            if(project.Drop is { } d)
+                foreach(string x in new[]{"--drop",N(d.Target.Shot),N(d.Target.Frames),d.FullPng,d.HiddenPng})psi.ArgumentList.Add(x);
             for(int i=0;i<shots.Length;i++)
             {
                 var s=shots[i];

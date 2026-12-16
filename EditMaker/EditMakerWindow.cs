@@ -22,6 +22,9 @@ internal sealed class EditMakerWindow : Window
     private string? _music;private MusicAnalysis? _analysis;private double _musicDuration;
     private CancellationTokenSource? _analysisCts;
     private CancellationTokenSource? _renderCts;
+    private ViewmodelDropSpec? _drop;
+    private readonly TextBox _dropShot=new(){Text="1"};
+    private readonly TextBlock _dropStatus=new(){Text="Viewmodel Drop : désactivé",TextWrapping=TextWrapping.Wrap};
     internal EditSegment[]? RequestedCaptures { get; private set; }
     private sealed record Item(RankedAction Value)
     {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
@@ -53,10 +56,14 @@ internal sealed class EditMakerWindow : Window
         panel.Children.Add(new TextBlock{Text="Preset (effets de base expérimentaux)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
         panel.Children.Add(new TextBlock{Text="Durée cible (secondes)"});_duration.ItemsSource=new[]{15,20,25,30};_duration.SelectedIndex=1;panel.Children.Add(_duration);
         panel.Children.Add(new TextBlock{Text="Début musique (secondes)"});panel.Children.Add(_offset);
+        panel.Children.Add(new TextBlock{Text="Viewmodel Drop — numéro du plan sortant (1 = premier raccord)"});panel.Children.Add(_dropShot);
+        var target=new Button{Content="Afficher / copier le tick à capturer"};target.Click+=(_,_)=>ShowDropTarget();panel.Children.Add(target);
+        var pair=new Button{Content="Importer les deux PNG (avec / sans arme)"};pair.Click+=(_,_)=>ImportDropPair();panel.Children.Add(pair);
+        var clear=new Button{Content="Désactiver Viewmodel Drop"};clear.Click+=(_,_)=>{_drop=null;_dropStatus.Text="Viewmodel Drop : désactivé";};panel.Children.Add(clear);panel.Children.Add(_dropStatus);
         panel.Children.Add(_save);_save.Click+=Save_Click;
         panel.Children.Add(_render);_render.Click+=Render_Click;
         var cancel=new Button{Content="Annuler le rendu"};cancel.Click+=(_,_)=>_renderCts?.Cancel();panel.Children.Add(cancel);panel.Children.Add(_status);
-        _status.Text="Capture et rendu MP4 natifs expérimentaux. Viewmodel Drop non intégré ; POV à vérifier.";
+        _status.Text="Capture et rendu MP4 natifs expérimentaux. Viewmodel Drop optionnel avec PNG appariés ; POV à vérifier.";
         Closed+=(_,_)=>{_analysisCts?.Cancel();_renderCts?.Cancel();};
     }
     private void QueueCaptures(RankedAction[] actions)
@@ -100,7 +107,7 @@ internal sealed class EditMakerWindow : Window
         while((count=reader.Read(samples,0,samples.Length))>0)
             for(int i=0;i+frameBytes<=count;i+=frameBytes){float sum=0;for(int j=0;j<channels;j++)sum+=BitConverter.ToSingle(samples,i+j*4);yield return sum/channels;}
     }
-    private EditProject Project()
+    private EditProject Project(bool includeDrop=true)
     {
         if(_music is null||_analysis is null)throw new InvalidOperationException("Importe une musique.");
         var actions=_list.SelectedItems.Cast<Item>().Select(x=>x.Value).ToArray();
@@ -109,7 +116,45 @@ internal sealed class EditMakerWindow : Window
         int duration=(int)_duration.SelectedItem;
         if(offset+duration>_musicDuration)throw new InvalidOperationException("Passage musical hors durée analysée.");
         string preset=(string)_preset.SelectedItem;
-        return new(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+        var project=new EditProject(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+        if(includeDrop&&_drop is { } drop)
+        {
+            if(drop.Target!=CurrentDropTarget(project))throw new InvalidOperationException("La timeline a changé : réimporte les références ou désactive le Drop.");
+            project=project with{Drop=drop};
+        }
+        return project;
+    }
+    private ViewmodelDropTarget CurrentDropTarget(EditProject project)
+    {
+        if(!int.TryParse(_dropShot.Text,out int shot)||shot<1)throw new ArgumentException("Numéro du plan invalide.");
+        return RenderTimeline.DropTarget(project,shot-1);
+    }
+    private void ShowDropTarget()
+    {
+        try
+        {
+            var target=CurrentDropTarget(Project(false));
+            Clipboard.SetText("demo_gototick "+target.Tick+" 0 1");
+            _dropStatus.Text=$"Round {target.Round} · joueur Steam {target.PlayerId} · tick {target.Tick} · {target.Frames/60.0:0.00}s. Commande copiée. Capture deux PNG sans bouger le tick ni le POV.";
+        }
+        catch(Exception ex){_dropStatus.Text=ex.Message;}
+    }
+    private void ImportDropPair()
+    {
+        try
+        {
+            if(_renderCts is not null)return;
+            var target=CurrentDropTarget(Project(false));
+            var a=new Microsoft.Win32.OpenFileDialog{Title="PNG normal : arme visible",Filter="PNG (*.png)|*.png"};
+            if(a.ShowDialog(this)!=true)return;
+            var b=new Microsoft.Win32.OpenFileDialog{Title="Même tick : arme masquée",Filter="PNG (*.png)|*.png"};
+            if(b.ShowDialog(this)!=true)return;
+            if(string.Equals(a.FileName,b.FileName,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Deux images distinctes requises.");
+            if(MessageBox.Show(this,$"Confirme le même joueur {target.PlayerId}, round {target.Round}, tick {target.Tick}, la même résolution 16:9 et un HUD identique pour les deux PNG.","Références Viewmodel Drop",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+            _drop=new(target,a.FileName,b.FileName);
+            _dropStatus.Text=$"Viewmodel Drop actif · raccord {target.Shot+1} · tick {target.Tick} · {target.Frames/60.0:0.00}s. Le moteur contrôlera le masque au rendu.";
+        }
+        catch(Exception ex){_dropStatus.Text=ex.Message;}
     }
     private async void Save_Click(object sender,RoutedEventArgs e)
     {
@@ -130,7 +175,7 @@ internal sealed class EditMakerWindow : Window
         try
         {
             var project=Project();
-            if(MessageBox.Show(this,"Rendu expérimental 1080p60 H.264/AAC. Vérifie le POV et la synchronisation des sources. Le Viewmodel Drop n’est pas encore inclus.","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            if(MessageBox.Show(this,"Rendu expérimental 1080p60 H.264/AAC. Vérifie le POV et la synchronisation des sources. Le Viewmodel Drop est optionnel et nécessite deux PNG valides.","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Vidéo MP4 (*.mp4)|*.mp4",FileName="ESALT-edit.mp4",OverwritePrompt=false};
             if(dialog.ShowDialog(this)!=true)return;
             if(File.Exists(dialog.FileName))throw new IOException("Choisis un nouveau fichier.");
