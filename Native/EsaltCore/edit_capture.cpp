@@ -18,9 +18,9 @@
 #include <cwchar>
 #include <cmath>
 using namespace winrt;
-using namespace Windows::Graphics::Capture;
-using namespace Windows::Graphics::DirectX;
-using namespace Windows::Graphics::DirectX::Direct3D11;
+using namespace winrt::Windows::Graphics::Capture;
+using namespace winrt::Windows::Graphics::DirectX;
+using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 namespace {
@@ -58,7 +58,7 @@ struct WindowCapture {
         check_hresult(D3D11CreateDevice(gpu.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context));
         ComPtr<IDXGIDevice> dxgi;check_hresult(device.As(&dxgi));
-        winrt::com_ptr<IInspectable> inspectable;
+        winrt::com_ptr<::IInspectable> inspectable;
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));
         auto runtime=inspectable.as<IDirect3DDevice>();
         auto interop=winrt::get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
