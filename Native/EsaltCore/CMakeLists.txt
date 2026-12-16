@@ -47,3 +47,9 @@ target_include_directories(EsaltEditCapture PRIVATE "${NV_CODEC_HEADERS}/include
 target_compile_features(EsaltEditCapture PRIVATE cxx_std_20)
 target_compile_definitions(EsaltEditCapture PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(EsaltEditCapture PRIVATE EsaltCoreMedia d3d11 dxgi windowsapp)
+
+add_executable(EsaltEditRender edit_render.cpp nvenc.cpp)
+target_include_directories(EsaltEditRender PRIVATE "${NV_CODEC_HEADERS}/include")
+target_compile_features(EsaltEditRender PRIVATE cxx_std_17)
+target_compile_definitions(EsaltEditRender PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(EsaltEditRender PRIVATE EsaltCoreMedia EsaltEditCore d3d11 dxgi mfplat mfreadwrite mfuuid)

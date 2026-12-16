@@ -15,7 +15,7 @@ float4 ps(V v):SV_Target {
     float s=sin(rotation),c=cos(rotation); uv=float2(c*uv.x+s*uv.y,-s*uv.x+c*uv.y)+.5;
     if(any(uv<0)||any(uv>1))return float4(0,0,0,0);
     float3 fg=source.Sample(samp,uv).rgb,bg=background.Sample(samp,uv).rgb;
-    float3 d=abs(fg-bg);float a=smoothstep(noise,noise+max(edge,.0001),max(d.r,max(d.g,d.b)))*saturate(opacity);
+    float3 d=abs(fg-bg);float a=(noise<0?1:smoothstep(noise,noise+max(edge,.0001),max(d.r,max(d.g,d.b))))*saturate(opacity);
     return float4(saturate(fg+flash)*a,a);
 }
 )hlsl";

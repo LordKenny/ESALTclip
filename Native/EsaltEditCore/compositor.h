@@ -15,7 +15,7 @@ class Compositor {
 public:
     HRESULT initialize(ID3D11Device* device);
     // Source is gameplay with viewmodel. Background is matched gameplay without viewmodel.
-    // Output must be a distinct texture. Difference produces a heuristic mask, not recovered true alpha.
+    // maskNoise < 0 selects opaque full-frame composition. Output must be a distinct texture. Difference produces a heuristic mask, not recovered true alpha.
     HRESULT render(ID3D11DeviceContext* context,ID3D11ShaderResourceView* source,
         ID3D11ShaderResourceView* background,ID3D11RenderTargetView* target,
         unsigned width,unsigned height,const Parameters& parameters);

@@ -116,6 +116,7 @@ public partial class MainWindow
     {
         if(_demoResult is not { } result || _demoPath is null){DemoStatusText.Text="Importe une démo avant Edit Maker.";return;}
         if(_demoClipCancellation is not null)return;
+        if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting){DemoStatusText.Text="Arrête les captures avant Edit Maker.";return;}
         var window=new ClipForge.EditMaker.EditMakerWindow(_demoPath,result){Owner=this};
         window.ShowDialog();
         if(window.RequestedCaptures is {Length:>0} segments)

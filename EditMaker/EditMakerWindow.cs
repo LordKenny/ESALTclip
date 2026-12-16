@@ -18,8 +18,10 @@ internal sealed class EditMakerWindow : Window
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
     private readonly Button _musicButton=new(){Content="Importer musique (MP3 / WAV)"};
     private readonly Button _save=new(){Content="Exporter le projet JSON"};
+    private readonly Button _render=new(){Content="Exporter MP4 natif (expérimental)"};
     private string? _music;private MusicAnalysis? _analysis;private double _musicDuration;
     private CancellationTokenSource? _analysisCts;
+    private CancellationTokenSource? _renderCts;
     internal EditSegment[]? RequestedCaptures { get; private set; }
     private sealed record Item(RankedAction Value)
     {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
@@ -48,15 +50,18 @@ internal sealed class EditMakerWindow : Window
         var captureAll=new Button{Content="Préparer tous les highlights affichés (expérimental)"};
         captureAll.Click+=(_,_)=>QueueCaptures(_list.Items.Cast<Item>().Select(x=>x.Value).ToArray());panel.Children.Add(captureAll);
         panel.Children.Add(_musicButton);_musicButton.Click+=Music_Click;
-        panel.Children.Add(new TextBlock{Text="Preset (paramètre de projet, rendu non disponible)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
+        panel.Children.Add(new TextBlock{Text="Preset (effets de base expérimentaux)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
         panel.Children.Add(new TextBlock{Text="Durée cible (secondes)"});_duration.ItemsSource=new[]{15,20,25,30};_duration.SelectedIndex=1;panel.Children.Add(_duration);
         panel.Children.Add(new TextBlock{Text="Début musique (secondes)"});panel.Children.Add(_offset);
-        panel.Children.Add(_save);_save.Click+=Save_Click;panel.Children.Add(_status);
-        _status.Text="Analyse musicale et plan de capture/timeline uniquement. Capture native expérimentale des segments disponible ; montage vidéo final non intégré.";
-        Closed+=(_,_)=>_analysisCts?.Cancel();
+        panel.Children.Add(_save);_save.Click+=Save_Click;
+        panel.Children.Add(_render);_render.Click+=Render_Click;
+        var cancel=new Button{Content="Annuler le rendu"};cancel.Click+=(_,_)=>_renderCts?.Cancel();panel.Children.Add(cancel);panel.Children.Add(_status);
+        _status.Text="Capture et rendu MP4 natifs expérimentaux. Viewmodel Drop non intégré ; POV à vérifier.";
+        Closed+=(_,_)=>{_analysisCts?.Cancel();_renderCts?.Cancel();};
     }
     private void QueueCaptures(RankedAction[] actions)
     {
+        if(_renderCts is not null)return;
         if(actions.Length==0){_status.Text="Sélectionne au moins une action.";return;}
         if(MessageBox.Show(this,"Capture expérimentale NVENC, sans FFmpeg. Les ticks sont vérifiés mais le POV n’est pas confirmé automatiquement : surveille CS2. Les segments sont conservés dans le cache local. Préparer la file ?","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         RequestedCaptures=EditPlanning.CapturePlan(actions);DialogResult=true;
@@ -70,7 +75,7 @@ internal sealed class EditMakerWindow : Window
     {
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Audio (*.wav;*.mp3)|*.wav;*.mp3"};
         if(dialog.ShowDialog(this)!=true)return;
-        _musicButton.IsEnabled=false;_save.IsEnabled=false;_analysis=null;_music=null;
+        _musicButton.IsEnabled=false;_save.IsEnabled=false;_render.IsEnabled=false;_analysis=null;_music=null;
         using var cts=new CancellationTokenSource();_analysisCts=cts;
         try
         {
@@ -86,7 +91,7 @@ internal sealed class EditMakerWindow : Window
         }
         catch(OperationCanceledException){}
         catch(Exception ex){_status.Text=ex.Message;}
-        finally{_analysisCts=null;_musicButton.IsEnabled=true;_save.IsEnabled=true;}
+        finally{_analysisCts=null;_musicButton.IsEnabled=true;_save.IsEnabled=true;_render.IsEnabled=true;}
     }
     private static IEnumerable<float> Mono(AudioFileReader reader)
     {
@@ -95,23 +100,50 @@ internal sealed class EditMakerWindow : Window
         while((count=reader.Read(samples,0,samples.Length))>0)
             for(int i=0;i+frameBytes<=count;i+=frameBytes){float sum=0;for(int j=0;j<channels;j++)sum+=BitConverter.ToSingle(samples,i+j*4);yield return sum/channels;}
     }
+    private EditProject Project()
+    {
+        if(_music is null||_analysis is null)throw new InvalidOperationException("Importe une musique.");
+        var actions=_list.SelectedItems.Cast<Item>().Select(x=>x.Value).ToArray();
+        if(actions.Length==0)throw new InvalidOperationException("Sélectionne les actions.");
+        if(!double.TryParse(_offset.Text,out double offset)||!double.IsFinite(offset)||offset<0)throw new InvalidOperationException("Offset invalide.");
+        int duration=(int)_duration.SelectedItem;
+        if(offset+duration>_musicDuration)throw new InvalidOperationException("Passage musical hors durée analysée.");
+        string preset=(string)_preset.SelectedItem;
+        return new(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+    }
     private async void Save_Click(object sender,RoutedEventArgs e)
     {
         try
         {
-            if(_music is null||_analysis is null)throw new InvalidOperationException("Importe une musique.");
-            var actions=_list.SelectedItems.Cast<Item>().Select(x=>x.Value).ToArray();
-            if(actions.Length==0)throw new InvalidOperationException("Sélectionne les actions.");
-            if(!double.TryParse(_offset.Text,out double offset)||!double.IsFinite(offset)||offset<0)throw new InvalidOperationException("Offset invalide.");
-            int duration=(int)_duration.SelectedItem;
-            if(offset+duration>_musicDuration)throw new InvalidOperationException("Passage musical hors durée analysée.");
-            string preset=(string)_preset.SelectedItem;
-            var project=new EditProject(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+            var project=Project();
             var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Projet ESALT (*.json)|*.json",FileName="ESALT-edit.json"};
             if(dialog.ShowDialog(this)!=true)return;
             await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(project,new JsonSerializerOptions{WriteIndented=true}));
-            _status.Text=$"Projet enregistré : {project.CapturePlan.Length} segments, {project.Timeline.Length} impacts planifiés. Aucun rendu vidéo effectué.";
+            _status.Text=$"Projet enregistré : {project.CapturePlan.Length} segments, {project.Timeline.Length} impacts planifiés.";
         }
+        catch(Exception ex){_status.Text=ex.Message;}
+    }
+    private async void Render_Click(object sender,RoutedEventArgs e)
+    {
+        if(_renderCts is not null||_analysisCts is not null)return;
+        if(Cs2DemoSession.IsGameRunning()){_status.Text="Ferme CS2 avant le rendu hors ligne.";return;}
+        try
+        {
+            var project=Project();
+            if(MessageBox.Show(this,"Rendu expérimental 1080p60 H.264/AAC. Vérifie le POV et la synchronisation des sources. Le Viewmodel Drop n’est pas encore inclus.","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Vidéo MP4 (*.mp4)|*.mp4",FileName="ESALT-edit.mp4",OverwritePrompt=false};
+            if(dialog.ShowDialog(this)!=true)return;
+            if(File.Exists(dialog.FileName))throw new IOException("Choisis un nouveau fichier.");
+            using var cts=new CancellationTokenSource();_renderCts=cts;
+            _render.IsEnabled=false;_musicButton.IsEnabled=false;
+            try
+            {
+                await NativeEditRender.RenderAsync(project,dialog.FileName,s=>_status.Text=s,cts.Token);
+                _status.Text="MP4 natif sauvegardé : "+dialog.FileName;
+            }
+            finally{_renderCts=null;_render.IsEnabled=true;_musicButton.IsEnabled=true;}
+        }
+        catch(OperationCanceledException){_status.Text="Rendu annulé.";}
         catch(Exception ex){_status.Text=ex.Message;}
     }
 }

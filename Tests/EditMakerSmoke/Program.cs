@@ -32,3 +32,9 @@ try
 }
 finally{Directory.Delete(root,true);}
 Console.WriteLine("EditMaker capture cache smoke passed");
+
+var renderShots=RenderTimeline.Build(new EditProject(1,"demo","music",0,15,"Smooth",plan,timeline));
+Check(renderShots[0].First==0&&renderShots[^1].End==900,"render covers full duration");
+Check(renderShots.Zip(renderShots.Skip(1)).All(x=>x.First.End==x.Second.First),"no gaps");
+Check(renderShots.All(s=>Math.Abs(s.Source(s.Impact)-s.Kill)<1e-8&&s.Source(s.First)>=0&&s.Source(s.End)<=(s.Segment.EndTick-s.Segment.StartTick)/s.Segment.TickRate),"source bounds and impact timing");
+Console.WriteLine("EditMaker render timeline smoke passed");
