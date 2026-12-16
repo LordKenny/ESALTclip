@@ -1,0 +1,73 @@
+name: Publish Edit Maker preview 1
+on:
+  push:
+    branches: ['preview/edit-maker-1']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: edit-maker-preview-1
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ec85cbf640f29d831b2839ffee65985c3471ce8e
+      TAG: v0.6.30-edit-preview.1
+    steps:
+      - name: Require all four original CI runs to pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 49778988955 49778988961 49778988979 49778989050; do
+            sha=$(gh run view "$run" --json headSha --jq .headSha)
+            test "$sha" = "$SOURCE_SHA"
+            gh run watch "$run" --exit-status --interval 10
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Download exact validated packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir package
+          gh run download 49778989050 -n ESALTClip-win-x64 -D package
+          gh run download 49778989050 -n ESALTClip-Setup-win-x64 -D package
+          cd package
+          for file in ESALTClip-win-x64.zip ESALTClip-Setup-win-x64.exe; do
+            test -s "$file"
+            test -s "$file.sha256"
+            expected=$(awk 'NR==1 {print tolower($1)}' "$file.sha256")
+            actual=$(sha256sum "$file" | awk '{print $1}')
+            test "$expected" = "$actual"
+          done
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("ESALTClip-win-x64.zip") as z:
+              files = {n.replace(chr(92), "/").lower() for n in z.namelist()}
+              for name in ("ESALTClip.exe", "NativeCore/EsaltEditCapture.exe", "NativeCore/EsaltEditRender.exe", "Highlights/EsaltDemoParser.exe"):
+                  assert name.lower() in files, name
+          PY
+      - name: Publish prerelease without replacing stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Experimental Edit Maker preview based on ESALT Clip 0.6.30.
+          - Full-match action analysis, native capture queue and persistent cache.
+          - Music analysis, timeline and native 1080p60 H.264/AAC render on NVIDIA.
+          - Optional Viewmodel Drop using manually matched PNG references.
+          - No automatic stable update. Extract the portable ZIP into a separate folder; close the installed app first.
+          - Windows CI and synthetic tests passed; actual CS2 footage, POV, timing, masks and hardware export require local validation. Not production-ready.
+          EOF
+          gh release create "$TAG" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$SOURCE_SHA" --prerelease --latest=false --title "ESALT Clip 0.6.30 — Edit Maker Preview 1" --notes-file notes.md
