@@ -87,7 +87,7 @@ internal sealed class Cs2DemoControl
         try{await Task.Delay(140,token);}
         finally{keybd_event(0x78,0x43,2,UIntPtr.Zero);}
         RequireForeground();
-        CaptureDiagnostics.Write("Highlights: dispatched "+command.Split('\n')[0]);
+        CaptureDiagnostics.Write("Highlights: dispatched "+command.Replace("\n"," ; "));
     }
 
     private async Task<int?> QueryOnceAsync(string command,CancellationToken token)
@@ -149,7 +149,7 @@ internal sealed class Cs2DemoControl
     }
     internal Task RestoreDeathnoticesAsync(CancellationToken token)=>SendAsync("cl_drawhud_force_deathnotices 1",token);
     internal Task StopPlaybackAsync(CancellationToken token)=>SendAsync("demo_pause",token);
-    internal Task ResumeAsync(CancellationToken token)=>SendAsync("demo_resume",token);
+    internal Task ResumeAsync(CancellationToken token)=>SendAsync("demo_timescale 1\ndemo_resume",token);
     internal async Task PauseAsync(DemoSegment segment,CancellationToken token)
     {
         await SendAsync("demo_pause",token);

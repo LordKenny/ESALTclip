@@ -41,7 +41,7 @@ public partial class MainWindow
         _avatarCancellation?.Cancel();
         var cancellation=new CancellationTokenSource();
         _demoCancellation=cancellation;
-        _demoResult=null;_demoPath=null;_editCaptureRequest=null;
+        _demoResult=null;_demoPath=null;_editCaptureRequest=null;_editCaptureMode=false;
         DemoAvatarStatus.Text="";
         DemoPlayerCombo.ItemsSource=null;DemoActionsList.ItemsSource=null;
         DemoPlayerCombo.IsEnabled=false;DemoExportPlanButton.IsEnabled=false;
@@ -121,8 +121,11 @@ public partial class MainWindow
         window.ShowDialog();
         if(window.RequestedCaptures is {Length:>0} segments)
         {
-            _editCaptureRequest=(_demoPath,segments);
-            DemoClipStatus.Text=$"{segments.Length} segments en attente. Lance la session CS2 si nécessaire, puis F8 en jeu pour démarrer ou reprendre.";
+            _editCaptureRequest=(_demoPath,segments);_editCaptureMode=true;
+            UpdateDemoRenderControls();
+            DemoClipStatus.Text=$"EDIT MAKER NATIF · {segments.Length} segments en attente. F8 dans CS2 pour démarrer ou reprendre.";
+            if(_demoRenderCancellation is null && MessageBox.Show(this,$"File Edit Maker native prête : {segments.Length} segments. Lancer CS2 maintenant ?","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes)
+                DemoLaunchCs2_Click(sender,e);
         }
     }
 

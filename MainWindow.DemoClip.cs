@@ -12,7 +12,7 @@ public partial class MainWindow
     private void DemoRecordHighlight_Click(object sender,RoutedEventArgs e)
     {
         if(_demoRenderCancellation is null)return;
-        if(_editCaptureRequest is not null){DemoClipStatus.Text="File Edit Maker conservée : retourne dans CS2 puis F8.";return;}
+        if(_editCaptureMode){DemoClipStatus.Text=_editCaptureRequest is null?"File Edit Maker terminée. Prépare de nouvelles captures ou quitte le mode Edit Maker.":"File Edit Maker conservée : retourne dans CS2 puis F8.";return;}
         if(DemoActionsList.SelectedItem is not DemoAction)return;
         DemoClipStatus.Text="Retourne dans CS2. Démo chargée, console et barre de lecture masquées, appuie sur F8.";
     }

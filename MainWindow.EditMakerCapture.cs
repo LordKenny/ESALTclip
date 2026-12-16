@@ -10,9 +10,21 @@ namespace ClipForge;
 public partial class MainWindow
 {
     private (string Demo,EditSegment[] Segments)? _editCaptureRequest;
+    private bool _editCaptureMode;
+    private void LeaveEditCaptureMode_Click(object sender,RoutedEventArgs e)
+    {
+        if(_demoClipCancellation is not null)return;
+        _editCaptureRequest=null;_editCaptureMode=false;
+        DemoClipStatus.Text="Mode Highlight classique. Sélectionne une action puis F8 dans CS2.";
+        UpdateDemoRenderControls();
+    }
     private async Task<bool> StartEditCaptureIfQueuedAsync()
     {
-        if(_editCaptureRequest is not { } request)return false;
+        if(_editCaptureRequest is not { } request)
+        {
+            if(_editCaptureMode){DemoClipStatus.Text="File Edit Maker terminée ou vide : prépare de nouvelles captures. Aucun fallback FFmpeg.";return true;}
+            return false;
+        }
         if(_demoRenderCancellation is null){DemoClipStatus.Text="Lance la session CS2 depuis ESALT avant F8.";return true;}
         if(_demoClipCancellation is not null)return true;
         if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting||_shutdownInProgress||_closeRequested){DemoClipStatus.Text="Capture occupée : termine les autres opérations avant F8.";return true;}
