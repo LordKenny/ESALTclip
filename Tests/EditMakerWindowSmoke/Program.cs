@@ -21,7 +21,6 @@ internal static class Program
             Console.Error.WriteLine("Edit Maker dialog did not return.");
             Environment.Exit(1);
         },null,30000,Timeout.Infinite);
-        Application.ResourceAssembly=typeof(MainWindow).Assembly;
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
         // Create the owner HWND without running the application's Loaded/startup services.
         var main=new MainWindow();
