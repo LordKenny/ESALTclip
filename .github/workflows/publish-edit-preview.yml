@@ -1,0 +1,76 @@
+name: Publish Edit Maker preview 3
+on:
+  push:
+    branches: ['preview/edit-maker-3']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: edit-maker-preview-3
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: cd62342fbbc8ebc22802be803936793bdd082505
+      TAG: v0.6.30-edit-preview.3
+    steps:
+      - name: Require all four checks on the exact source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 50056877532 50056877479 50056877423 50056877474; do
+            sha=$(gh run view "$run" --json headSha --jq .headSha)
+            test "$sha" = "$SOURCE_SHA"
+            gh run watch "$run" --exit-status --interval 10
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Download exact validated packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir package
+          gh run download 50056877474 -n ESALTClip-win-x64 -D package
+          gh run download 50056877474 -n ESALTClip-Setup-win-x64 -D package
+          cd package
+          for file in ESALTClip-win-x64.zip ESALTClip-Setup-win-x64.exe; do
+            test -s "$file"
+            test -s "$file.sha256"
+            expected=$(awk 'NR==1 {print tolower($1)}' "$file.sha256")
+            actual=$(sha256sum "$file" | awk '{print $1}')
+            test "$expected" = "$actual"
+          done
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("ESALTClip-win-x64.zip") as z:
+              files = {n.replace(chr(92), "/").lower() for n in z.namelist()}
+              for name in ("ESALTClip.exe", "NativeCore/EsaltEditCapture.exe", "NativeCore/EsaltEditRender.exe", "Highlights/EsaltDemoParser.exe"):
+                  assert name.lower() in files, name
+              worker = next(n for n in z.namelist() if n.replace(chr(92), '/').lower() == 'nativecore/esalteditcapture.exe')
+              assert b'Edit capture: client crop x=' in z.read(worker), 'Missing client crop fix'
+          PY
+      - name: Publish prerelease without replacing stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Version expérimentale d’Edit Maker basée sur ESALT Clip 0.6.30.
+          - Correction du blocage après F8 quand Windows inclut les bordures et la barre de titre dans la capture de CS2.
+          - Le moteur mesure la zone de jeu en pixels et la copie sans redimensionnement avant l’encodage NVENC. Le profil de sortie reste contrôlé.
+          - Le journal indique les dimensions de la fenêtre, de la zone de jeu et le recadrage appliqué.
+          - Ferme ESALT Clip et CS2, extrais le ZIP portable dans un nouveau dossier, puis ouvre ESALTClip.exe. Prépare les séquences dans Edit Maker et appuie sur F8 dans la démo.
+          - Tests automatisés sous Windows et vérification des paquets effectués. Capture réelle dans CS2 et rendu NVIDIA à confirmer sur le matériel de l’utilisateur.
+          - La version stable reste inchangée.
+          EOF
+          gh release create "$TAG" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$SOURCE_SHA" --prerelease --latest=false --title "ESALT Clip 0.6.30 — Edit Maker Preview 3" --notes-file notes.md
