@@ -22,9 +22,13 @@ public partial class MainWindow
     private async void DemoImport_Click(object sender,RoutedEventArgs e)
     {
         if(_demoCancellation is not null||_demoRenderCancellation is not null)return;
-        var dialog=new Microsoft.Win32.OpenFileDialog { Filter="Démos CS2 (*.dem)|*.dem",CheckFileExists=true };
-        if(dialog.ShowDialog(this)!=true)return;
-        await ImportDemoAsync(dialog.FileName,null);
+        if(ChooseDemo("Importer une démo CS2") is string file)await ImportDemoAsync(file,null);
+    }
+
+    private string? ChooseDemo(string title)
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog { Title=title,Filter="Démos CS2 (*.dem)|*.dem",CheckFileExists=true };
+        return dialog.ShowDialog(this)==true?dialog.FileName:null;
     }
 
     private async void DemoSteamImport_Click(object sender,RoutedEventArgs e)
@@ -38,6 +42,7 @@ public partial class MainWindow
 
     private async Task ImportDemoAsync(string? localPath,string? shareCode,string? replayUrl=null)
     {
+        EditMakerNotice.Visibility=Visibility.Collapsed;
         _avatarCancellation?.Cancel();
         var cancellation=new CancellationTokenSource();
         _demoCancellation=cancellation;
@@ -100,6 +105,7 @@ public partial class MainWindow
 
     private void ApplyDemoResult(string input,DemoResult result,string? playerId)
     {
+        EditMakerNotice.Visibility=Visibility.Collapsed;
         _avatarCancellation?.Cancel();
         _demoResult=result;_demoPath=input;
         var players=result.Players.OrderByDescending(p=>p.Kills).ThenBy(p=>p.Name).ToArray();
@@ -112,20 +118,65 @@ public partial class MainWindow
         UpdateDemoRenderControls();
     }
 
-    private void OpenEditMaker_Click(object sender,RoutedEventArgs e)
+    private void EditMakerMessage(string message)
     {
-        if(_demoResult is not { } result || _demoPath is null){DemoStatusText.Text="Importe une démo avant Edit Maker.";return;}
-        if(_demoClipCancellation is not null)return;
-        if(_recording||_replay.IsRunning||_replayBusy||_savingClip||_busy||_audioTesting){DemoStatusText.Text="Arrête les captures avant Edit Maker.";return;}
-        var window=new ClipForge.EditMaker.EditMakerWindow(_demoPath,result){Owner=this};
-        window.ShowDialog();
-        if(window.RequestedCaptures is {Length:>0} segments)
+        EditMakerNotice.Text=message;
+        EditMakerNotice.Visibility=Visibility.Visible;
+        EditMakerNotice.BringIntoView();
+        CaptureDiagnostics.Write("Edit Maker: "+message);
+    }
+
+    // Planning and reading cached clips do not need exclusive access to capture.
+    // DemoLaunchCs2_Click still handles replay suspension and restoration for F8.
+    private string? EditMakerBlocker()
+    {
+        if(_demoCancellation is not null)return "Analyse de la démo en cours. Attends sa fin avant d’ouvrir Edit Maker.";
+        if(_demoClipCancellation is not null)return "Capture de la démo en cours. Attends la fin ou clique sur « Annuler l’export ».";
+        if(_recording)return "Termine l’enregistrement manuel dans Capture avant d’ouvrir Edit Maker.";
+        if(_audioTesting)return "Attends la fin du test audio avant d’ouvrir Edit Maker.";
+        if(_busy)return "Une opération de capture est en cours. Réessaie dans un instant.";
+        return null;
+    }
+
+    private async void OpenEditMaker_Click(object sender,RoutedEventArgs e)
+    {
+        if(_shutdownInProgress||_closeRequested)return;
+        EditMakerNotice.Visibility=Visibility.Collapsed;
+        try
         {
-            _editCaptureRequest=(_demoPath,segments);_editCaptureMode=true;
+            if(EditMakerBlocker() is string reason){EditMakerMessage(reason);return;}
+            if(_demoResult is null||!File.Exists(_demoPath))
+            {
+                if(_demoRenderCancellation is not null){EditMakerMessage("Termine la session CS2 pour changer de démo.");return;}
+                var file=ChooseDemo("Edit Maker — choisis ta démo CS2 (.dem) pour retrouver tes captures");
+                if(file is null)return;
+                DemoEditMakerButton.IsEnabled=false;
+                DemoEditMakerButton.Content="Analyse en cours…";
+                try{await ImportDemoAsync(file,null);}
+                finally{DemoEditMakerButton.Content="Edit Maker";DemoEditMakerButton.IsEnabled=true;}
+                if(_shutdownInProgress||_closeRequested||!HighlightsPage.IsVisible)return;
+                if(EditMakerBlocker() is string blocked){EditMakerMessage(blocked);return;}
+            }
+            if(_demoResult is not { } result || _demoPath is not string demo)
+            {
+                EditMakerMessage("Edit Maker n’a pas pu charger la démo. "+DemoStatusText.Text);
+                return;
+            }
+            var window=new ClipForge.EditMaker.EditMakerWindow(demo,result)
+                {Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            CaptureDiagnostics.Write($"Edit Maker Preview 5: open, replay={_replay.IsRunning}");
+            window.ShowDialog();
+            if(window.RequestedCaptures is not {Length:>0} segments)return;
+            _editCaptureRequest=(demo,segments);_editCaptureMode=true;
             UpdateDemoRenderControls();
             DemoClipStatus.Text=$"EDIT MAKER NATIF · {segments.Length} segments en attente. F8 dans CS2 pour démarrer ou reprendre.";
             if(_demoRenderCancellation is null && MessageBox.Show(this,$"File Edit Maker native prête : {segments.Length} segments. Lancer CS2 maintenant ?","ESALT Edit Maker",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes)
                 DemoLaunchCs2_Click(sender,e);
+        }
+        catch(Exception ex)
+        {
+            CaptureDiagnostics.Write("Edit Maker open failed: "+ex);
+            EditMakerMessage("Impossible d’ouvrir Edit Maker. "+ex.Message+" (voir Diagnostics/capture.log)");
         }
     }
 

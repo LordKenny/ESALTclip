@@ -85,6 +85,12 @@ jobs:
         run: |
           dotnet run --project Tests/NativeEngineSmoke/NativeEngineSmoke.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Native engine selection tests failed' }
+      - name: Test Edit Maker button and dialog with and without instant replay
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          dotnet run --project Tests/EditMakerWindowSmoke/EditMakerWindowSmoke.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Edit Maker dialog tests failed' }
       - name: Validate version and publish
         shell: pwsh
         run: |

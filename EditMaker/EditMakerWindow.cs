@@ -30,7 +30,7 @@ internal sealed class EditMakerWindow : Window
     {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
     internal EditMakerWindow(string demo,DemoResult result)
     {
-        _demo=demo;Title="ESALT Clip — Edit Maker (prototype de planification)";Width=900;Height=690;MinWidth=650;MinHeight=450;
+        _demo=demo;Title="ESALT Clip — Edit Maker Preview 5";Width=900;Height=690;MinWidth=650;MinHeight=450;
         Background=new SolidColorBrush(Color.FromRgb(20,23,33));Foreground=Brushes.White;
         var names=result.Players.ToDictionary(p=>p.Id,p=>p.Name);
         _actions=(result.AllActions??result.Actions).Where(a=>a.KillTicks.Length>0&&double.IsFinite(a.TickRate)&&a.TickRate>=16&&a.TickRate<=256)
