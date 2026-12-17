@@ -1,0 +1,76 @@
+name: Publish Edit Maker preview 4
+on:
+  push:
+    branches: ['preview/edit-maker-4']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: edit-maker-preview-4
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 8512d3215206d388724d1c882b09eccd9bb74dc4
+      TAG: v0.6.30-edit-preview.4
+    steps:
+      - name: Require all four checks on the exact source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 50059960837 50059960788 50059960743 50059960685; do
+            sha=$(gh run view "$run" --json headSha --jq .headSha)
+            test "$sha" = "$SOURCE_SHA"
+            gh run watch "$run" --exit-status --interval 10
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Download exact validated packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir package
+          gh run download 50059960685 -n ESALTClip-win-x64 -D package
+          gh run download 50059960685 -n ESALTClip-Setup-win-x64 -D package
+          cd package
+          for file in ESALTClip-win-x64.zip ESALTClip-Setup-win-x64.exe; do
+            test -s "$file"
+            test -s "$file.sha256"
+            expected=$(awk 'NR==1 {print tolower($1)}' "$file.sha256")
+            actual=$(sha256sum "$file" | awk '{print $1}')
+            test "$expected" = "$actual"
+          done
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("ESALTClip-win-x64.zip") as z:
+              files = {n.replace(chr(92), "/").lower() for n in z.namelist()}
+              for name in ("ESALTClip.exe", "NativeCore/EsaltEditCapture.exe", "NativeCore/EsaltEditRender.exe", "Highlights/EsaltDemoParser.exe"):
+                  assert name.lower() in files, name
+              worker = next(n for n in z.namelist() if n.replace(chr(92), '/').lower() == 'nativecore/esalteditcapture.exe')
+              assert b'Edit capture: client crop x=' in z.read(worker), 'Missing client crop fix'
+              render = next(n for n in z.namelist() if n.replace(chr(92), '/').lower() == 'nativecore/esalteditrender.exe')
+              assert b'Edit decode: flags=' in z.read(render), 'Missing format change fix'
+          PY
+      - name: Publish prerelease without replacing stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Version expérimentale d’Edit Maker basée sur ESALT Clip 0.6.30.
+          - Correction de l’arrêt de l’export MP4 avec « video format changed: 0x80004005 » lors des notifications de format compatibles du décodeur Windows.
+          - Les captures existantes restent utilisables. Ferme CS2 et ESALT, extrais le ZIP portable dans un nouveau dossier et lance ESALTClip.exe. Rouvre la même démo et sélectionne les mêmes actions dans Edit Maker. Importe la musique puis exporte vers un nouveau fichier MP4.
+          - Test de décodage H.264 sous Windows, vérification des images et de leur orientation. L’export complet sur GPU NVIDIA avec de vraies captures CS2 reste à confirmer.
+          - La version stable reste inchangée.
+          EOF
+          gh release create "$TAG" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$SOURCE_SHA" --prerelease --latest=false --title "ESALT Clip 0.6.30 — Edit Maker Preview 4" --notes-file notes.md
