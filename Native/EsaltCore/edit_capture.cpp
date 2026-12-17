@@ -1,5 +1,7 @@
 // Experimental window-only capture. No desktop or software encoder fallback.
 #include "nvenc.h"
+#include "edit_crop.h"
+#include <dwmapi.h>
 #include "audio_capture.h"
 #include "mp4_writer.h"
 #include <winrt/Windows.Foundation.h>
@@ -28,6 +30,23 @@ struct Apartment {
     Apartment(){winrt::init_apartment(winrt::apartment_type::multi_threaded);}
     ~Apartment(){winrt::uninit_apartment();}
 };
+edit_capture::Bounds bounds(RECT r) { return {r.left,r.top,r.right,r.bottom}; }
+edit_capture::Crop measureClient(HWND hwnd,int w,int h){
+    RECT client{},visible{},outer{};
+    if(!GetClientRect(hwnd,&client))throw hresult_error(E_FAIL,L"Cannot measure CS2 client");
+    POINT origin{client.left,client.top};
+    if(!ClientToScreen(hwnd,&origin))throw hresult_error(E_FAIL,L"Cannot locate CS2 client");
+    OffsetRect(&client,origin.x-client.left,origin.y-client.top);
+    if(FAILED(DwmGetWindowAttribute(hwnd,DWMWA_EXTENDED_FRAME_BOUNDS,&visible,sizeof visible)))visible={};
+    if(!GetWindowRect(hwnd,&outer))outer={};
+    std::fprintf(stderr,"Edit capture: WGC %dx%d, client %ldx%ld, DWM %ldx%ld, window %ldx%ld\n",
+        w,h,client.right-client.left,client.bottom-client.top,visible.right-visible.left,
+        visible.bottom-visible.top,outer.right-outer.left,outer.bottom-outer.top);
+    auto crop=edit_capture::clientCrop(w,h,bounds(client),bounds(visible),bounds(outer));
+    if(!crop)throw hresult_error(E_INVALIDARG,L"Cannot map CS2 client to WGC frame");
+    std::fprintf(stderr,"Edit capture: client crop x=%u y=%u output=%ux%u\n",crop->x,crop->y,crop->width,crop->height);
+    return *crop;
+}
 struct WindowCapture {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -35,6 +54,8 @@ struct WindowCapture {
     GraphicsCaptureItem item{nullptr};
     Direct3D11CaptureFramePool pool{nullptr};
     GraphicsCaptureSession session{nullptr};
+    winrt::Windows::Graphics::SizeInt32 sourceSize{};
+    D3D11_BOX sourceBox{};
     unsigned width{},height{};
     Clock::time_point lastUpdate{};
     ~WindowCapture(){
@@ -63,15 +84,16 @@ struct WindowCapture {
         auto runtime=inspectable.as<IDirect3DDevice>();
         auto interop=winrt::get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         check_hresult(interop->CreateForWindow(hwnd,winrt::guid_of<GraphicsCaptureItem>(),winrt::put_abi(item)));
-        auto size=item.Size();
-        if(size.Width<2||size.Height<2||size.Width>3840||size.Height>2160||(size.Width&1)||(size.Height&1))
-            throw hresult_error(E_INVALIDARG,L"Unsupported window dimensions");
-        width=unsigned(size.Width);height=unsigned(size.Height);
+        sourceSize=item.Size();
+        const auto crop=measureClient(hwnd,sourceSize.Width,sourceSize.Height);
+        width=crop.width;height=crop.height;
+        if((width&1)||(height&1))throw hresult_error(E_INVALIDARG,L"Odd CS2 client dimensions");
+        sourceBox={crop.x,crop.y,0,crop.x+width,crop.y+height,1};
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width=width;desc.Height=height;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DEFAULT;
         check_hresult(device->CreateTexture2D(&desc,nullptr,&texture));
-        pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,3,size);
+        pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,3,sourceSize);
         session=pool.CreateCaptureSession(item);
         // Fail closed if cursor exclusion is unavailable.
         session.IsCursorCaptureEnabled(false);
@@ -83,14 +105,13 @@ struct WindowCapture {
             auto frame=pool.TryGetNextFrame();
             if(!frame)break;
             auto size=frame.ContentSize();
-            if(size.Width!=int(width)||size.Height!=int(height))throw hresult_error(DXGI_ERROR_ACCESS_LOST,L"Window resized");
+            if(size.Width!=sourceSize.Width||size.Height!=sourceSize.Height)throw hresult_error(DXGI_ERROR_ACCESS_LOST,L"Window resized");
             auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
             ComPtr<ID3D11Texture2D> src;
             check_hresult(access->GetInterface(IID_PPV_ARGS(&src)));
             D3D11_TEXTURE2D_DESC desc{};src->GetDesc(&desc);
-            if(desc.Width<width||desc.Height<height||desc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)throw hresult_error(E_FAIL);
-            D3D11_BOX box{0,0,0,width,height,1};
-            context->CopySubresourceRegion(texture.Get(),0,0,0,0,src.Get(),0,&box);
+            if(desc.Width<sourceBox.right||desc.Height<sourceBox.bottom||desc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)throw hresult_error(E_FAIL);
+            context->CopySubresourceRegion(texture.Get(),0,0,0,0,src.Get(),0,&sourceBox);
             frame.Close();updated=true;lastUpdate=Clock::now();
         }
         return updated;
@@ -187,6 +208,11 @@ int run(HWND hwnd,DWORD pid,uint32_t frames,const wchar_t* path){
 int wmain(int argc,wchar_t** argv){
     uint64_t hwnd{},pid{},frames{};
     if(argc!=5||!number(argv[1],hwnd)||!number(argv[2],pid)||!number(argv[3],frames)||!hwnd||!pid||pid>UINT32_MAX||frames<30||frames>180*60)return 1;
+    // GetWindowRect and ClientToScreen must use the same physical pixels as WGC/DWM.
+    if(!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)){
+        std::fprintf(stderr,"Edit capture: cannot enable per-monitor DPI awareness (%lu)\n",GetLastError());
+        return 2;
+    }
     try{Apartment apartment;return run(reinterpret_cast<HWND>(static_cast<uintptr_t>(hwnd)),DWORD(pid),uint32_t(frames),argv[4]);}
     catch(const winrt::hresult_error& e){std::fprintf(stderr,"Native Edit Capture: 0x%08x %s\n",unsigned(e.code().value),winrt::to_string(e.message()).c_str());return 2;}
     catch(const std::exception& e){std::fprintf(stderr,"Native Edit Capture: %s\n",e.what());return 2;}

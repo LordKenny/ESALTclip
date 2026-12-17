@@ -8,3 +8,5 @@
 7. Captures are source segments, not yet individually assembled highlights or a music montage. The JSON timeline export remains independent.
 
 Preview 2: readiness is based on the process audio client successfully starting, not on audio packets before demo_resume. Silent missing tail is zero-filled, logged, and never replaced with desktop audio. If F8 does not advance, inspect the new diagnostic stages in %LOCALAPPDATA%/ClipForge/Diagnostics/capture.log.
+
+Preview 3: the WGC pool keeps the full window size. The worker measures the CS2 client area in physical pixels and copies only that region to the NVENC texture. Already client-sized frames pass through unchanged. If borders are present, the WGC size must match the DWM visible frame or the Win32 window rectangle. There is no guessed offset or rescaling. The log shows the measured sizes, crop origin and output. READY and the MP4 use the client dimensions, which must still match the selected profile before demo_resume.

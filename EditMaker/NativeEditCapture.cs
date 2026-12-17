@@ -47,7 +47,12 @@ internal static class NativeEditCapture
         {
             status("Initialisation WGC + NVENC + audio CS2…");
             string ready=await LineAsync(process,control,TimeSpan.FromSeconds(25),token);
-            if(ready!=$"READY {profile.Width} {profile.Height}")throw new InvalidOperationException("Résolution native inattendue : "+ready);
+            if(ready!=$"READY {profile.Width} {profile.Height}")
+            {
+                if(ready.Split(' ') is ["READY",var w,var h] && int.TryParse(w,out int width) && int.TryParse(h,out int height))
+                    throw new InvalidOperationException($"Image CS2 de {width} × {height}, profil demandé {profile.Width} × {profile.Height}. Relance la démo depuis ESALT avec la même résolution.");
+                throw new InvalidOperationException("Réponse inattendue du moteur de capture : "+ready);
+            }
             // Dispatch START immediately before demo_resume. This is a prototype clock
             // alignment; the command and WGC timing must be measured locally.
             await process.StandardInput.WriteLineAsync("START");await process.StandardInput.FlushAsync();
