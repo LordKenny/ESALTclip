@@ -1,5 +1,6 @@
 // Offline 1080p60 edit rendering. Media Foundation decode, D3D11 effects, shared NVENC/MP4.
 #include "nvenc.h"
+#include "edit_video_reader.h"
 #include "mp4_writer.h"
 #include "../EsaltEditCore/compositor.h"
 #include "../EsaltEditCore/effects.h"
@@ -22,14 +23,9 @@
 using Microsoft::WRL::ComPtr;
 namespace {
 constexpr unsigned width=1920,height=1080,fps=60,MiB=1024u*1024u;
-struct Failure {HRESULT hr;const char* stage;};
-void check(HRESULT hr,const char* stage){if(FAILED(hr))throw Failure{hr,stage};}
-struct Platform {
-    bool com{},mf{};
-    Platform(){check(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"COM");com=true;
-        auto hr=MFStartup(MF_VERSION);if(FAILED(hr)){CoUninitialize();com=false;check(hr,"MF");}mf=true;}
-    ~Platform(){if(mf)MFShutdown();if(com)CoUninitialize();}
-};
+using esalt::video::Failure;
+using esalt::video::check;
+using esalt::video::Platform;
 struct Shot{std::wstring path;unsigned first,impact,end;double before,kill,after;};
 struct Device {
     ComPtr<ID3D11Device> d;ComPtr<ID3D11DeviceContext> ctx;
@@ -94,58 +90,16 @@ struct Drop {
         std::fprintf(stderr,"Viewmodel Drop changed pixels %.2f%%, top %.2f%%\n",100.0*changed/total,100.0*top/total);
     }
 };
-struct Reader {
-    ComPtr<IMFSourceReader> reader;ComPtr<ID3D11Texture2D> texture;ComPtr<ID3D11ShaderResourceView> view;
-    ComPtr<IMFSample> next;
-    LONGLONG nextTime{},currentTime{};bool ended{},loaded{};unsigned w{},h{};LONG stride{};
-    std::vector<uint8_t> pixels;
-    Reader(Device& gpu,const Shot& shot){
-        ComPtr<IMFAttributes> attrs;check(MFCreateAttributes(&attrs,2),"reader attrs");
-        check(attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE),"video conversion");
-        check(MFCreateSourceReaderFromURL(shot.path.c_str(),attrs.Get(),&reader),"open cached video");
-        check(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS,FALSE),"deselect streams");
-        check(reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM,TRUE),"select video");
-        ComPtr<IMFMediaType> type;check(MFCreateMediaType(&type),"media type");
-        check(type->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video),"video type");
-        check(type->SetGUID(MF_MT_SUBTYPE,MFVideoFormat_RGB32),"RGB32");
-        check(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,nullptr,type.Get()),"decode H264");
-        type.Reset();check(reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,&type),"video dimensions");
-        check(MFGetAttributeSize(type.Get(),MF_MT_FRAME_SIZE,&w,&h),"frame size");
-        if(!w||!h||w>3840||h>2160||uint64_t(w)*9!=uint64_t(h)*16)throw Failure{E_INVALIDARG,"only 16:9 cache supported"};
-        UINT32 value{};if(SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE,&value)))stride=static_cast<LONG>(value);
-        else check(MFGetStrideForBitmapInfoHeader(MFVideoFormat_RGB32.Data1,w,&stride),"stride");
+struct Reader : esalt::video::Decoder {
+    ComPtr<ID3D11Texture2D> texture;ComPtr<ID3D11ShaderResourceView> view;
+    LONGLONG currentTime{};bool loaded{};
+    Reader(Device& gpu,const Shot& shot):Decoder(shot.path.c_str()){
         D3D11_TEXTURE2D_DESC desc{};desc.Width=w;desc.Height=h;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
         check(gpu.d->CreateTexture2D(&desc,nullptr,&texture),"source texture");
         check(gpu.d->CreateShaderResourceView(texture.Get(),nullptr,&view),"source view");
-        pixels.resize(size_t(w)*h*4);
-        // Sequential decode from zero is intentional: no inaccurate keyframe seeks.
-        read();
-    }
-    void read(){
-        next.Reset();
-        while(!ended&&!next){
-            DWORD flags{};check(reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM,0,nullptr,&flags,&nextTime,&next),"read video");
-            if(flags&MF_SOURCE_READERF_ERROR)throw Failure{E_FAIL,"video stream error"};
-            if(flags&(MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED|MF_SOURCE_READERF_NATIVEMEDIATYPECHANGED))throw Failure{E_FAIL,"video format changed"};
-            if(flags&MF_SOURCE_READERF_ENDOFSTREAM)ended=true;
-        }
     }
     void upload(Device& gpu){
-        ComPtr<IMFMediaBuffer> buffer;check(next->ConvertToContiguousBuffer(&buffer),"video buffer");
-        ComPtr<IMF2DBuffer> two;
-        if(SUCCEEDED(buffer.As(&two))){
-            BYTE* row{};LONG pitch{};check(two->Lock2D(&row,&pitch),"lock 2D");
-            if(std::abs(int64_t(pitch))<int64_t(w)*4){two->Unlock2D();throw Failure{E_FAIL,"bad 2D stride"};}
-            for(unsigned y=0;y<h;++y)std::memcpy(pixels.data()+size_t(y)*w*4,row+int64_t(y)*pitch,size_t(w)*4);
-            check(two->Unlock2D(),"unlock 2D");
-        }else{
-            BYTE* data{};DWORD len{};check(buffer->Lock(&data,nullptr,&len),"lock video");
-            auto pitch=std::abs(int64_t(stride));
-            if(pitch<int64_t(w)*4||uint64_t(pitch)*h>len){buffer->Unlock();throw Failure{E_FAIL,"bad RGB stride"};}
-            BYTE* row=stride<0?data+size_t(h-1)*pitch:data;
-            for(unsigned y=0;y<h;++y)std::memcpy(pixels.data()+size_t(y)*w*4,row+int64_t(y)*stride,size_t(w)*4);
-            check(buffer->Unlock(),"unlock video");
-        }
+        decode();
         gpu.ctx->UpdateSubresource(texture.Get(),0,nullptr,pixels.data(),w*4,0);
         loaded=true;currentTime=nextTime;
     }

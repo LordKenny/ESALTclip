@@ -56,3 +56,10 @@ target_include_directories(EsaltEditRender PRIVATE "${NV_CODEC_HEADERS}/include"
 target_compile_features(EsaltEditRender PRIVATE cxx_std_17)
 target_compile_definitions(EsaltEditRender PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(EsaltEditRender PRIVATE EsaltCoreMedia EsaltEditCore d3d11 dxgi mfplat mfreadwrite mfuuid windowscodecs)
+
+add_executable(EsaltEditVideoTests edit_video_tests.cpp)
+target_compile_features(EsaltEditVideoTests PRIVATE cxx_std_17)
+target_compile_definitions(EsaltEditVideoTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(EsaltEditVideoTests PRIVATE mfplat mfreadwrite mfuuid ole32)
+add_test(NAME edit-video-decode COMMAND EsaltEditVideoTests "${CMAKE_CURRENT_SOURCE_DIR}/tests/edit-1080.mp4")
+set_tests_properties(edit-video-decode PROPERTIES TIMEOUT 45)

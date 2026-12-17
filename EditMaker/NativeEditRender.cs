@@ -121,7 +121,11 @@ internal static class NativeEditRender
                 }
                 await process.WaitForExitAsync(limit.Token);
                 if(process.ExitCode!=0||!saved||!File.Exists(pending)||new FileInfo(pending).Length==0)
-                    throw new InvalidOperationException("Rendu natif : "+(await stderr).Text);
+                {
+                    var lines=(await stderr).Text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+                    var reason=lines.LastOrDefault(line=>!line.StartsWith("Edit decode:",StringComparison.Ordinal));
+                    throw new InvalidOperationException("Rendu natif : "+(reason??$"sortie {process.ExitCode}, voir capture.log"));
+                }
                 token.ThrowIfCancellationRequested();File.Move(pending,output,false);
             }
             finally
