@@ -1,0 +1,79 @@
+name: Publish Edit Maker preview 5
+on:
+  push:
+    branches: ['preview/edit-maker-5']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: edit-maker-preview-5
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 7b013d7643a1e2ec8d1bf1863f526b43a4a37aa5
+      TAG: v0.6.30-edit-preview.5
+    steps:
+      - name: Require all three checks including Windows UI and native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 50066642282 50066642307 50066642308; do
+            sha=$(gh run view "$run" --json headSha --jq .headSha)
+            test "$sha" = "$SOURCE_SHA"
+            gh run watch "$run" --exit-status --interval 10
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Download exact validated packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir package
+          gh run download 50066642308 -n ESALTClip-win-x64 -D package
+          gh run download 50066642308 -n ESALTClip-Setup-win-x64 -D package
+          cd package
+          for file in ESALTClip-win-x64.zip ESALTClip-Setup-win-x64.exe; do
+            test -s "$file"
+            test -s "$file.sha256"
+            expected=$(awk 'NR==1 {print tolower($1)}' "$file.sha256")
+            actual=$(sha256sum "$file" | awk '{print $1}')
+            test "$expected" = "$actual"
+          done
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("ESALTClip-win-x64.zip") as z:
+              files = {n.replace(chr(92), "/").lower() for n in z.namelist()}
+              for name in ("ESALTClip.exe", "NativeCore/EsaltEditCapture.exe", "NativeCore/EsaltEditRender.exe", "Highlights/EsaltDemoParser.exe"):
+                  assert name.lower() in files, name
+              worker = next(n for n in z.namelist() if n.replace(chr(92), '/').lower() == 'nativecore/esalteditcapture.exe')
+              assert b'Edit capture: client crop x=' in z.read(worker), 'Missing client crop fix'
+              render = next(n for n in z.namelist() if n.replace(chr(92), '/').lower() == 'nativecore/esalteditrender.exe')
+              assert b'Edit decode: flags=' in z.read(render), 'Missing format change fix'
+              app = next(n for n in z.namelist() if n.lower() == 'esaltclip.dll')
+              assert 'Edit Maker Preview 5'.encode('utf-16le') in z.read(app), 'Missing updated Edit Maker window'
+          PY
+      - name: Publish prerelease without replacing stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Version expérimentale d’Edit Maker basée sur ESALT Clip 0.6.30.
+          - Le bouton Edit Maker se trouve dans Highlights, à côté d’Importer une démo. Le replay instantané peut rester actif à l’ouverture.
+          - Si aucune démo n’est chargée, sélectionne le fichier .dem dans la fenêtre qui s’ouvre. L’éditeur s’ouvre après analyse. En cas de blocage, un message apparaît sous le bouton.
+          - Les captures existantes restent utilisables. Ferme CS2 et quitte ESALT Clip depuis la zone de notification, extrais le ZIP dans un nouveau dossier et lance ESALTClip.exe. Choisis la même démo et les mêmes actions, importe la musique puis exporte un nouveau MP4.
+          - Test du bouton et de la fenêtre WPF sous Windows avec replay simulé. La capture CS2 et le rendu NVIDIA restent à vérifier sur matériel réel.
+          - La version stable reste inchangée.
+          EOF
+          gh release create "$TAG" package/ESALTClip-win-x64.zip package/ESALTClip-win-x64.zip.sha256 package/ESALTClip-Setup-win-x64.exe package/ESALTClip-Setup-win-x64.exe.sha256 --target "$SOURCE_SHA" --prerelease --latest=false --title "ESALT Clip 0.6.30 — Edit Maker Preview 5" --notes-file notes.md
