@@ -33,5 +33,32 @@ int main(){
     CHECK(SUCCEEDED(compositor.render(ctx.Get(),av.Get(),bv.Get(),ov.Get(),4,4,drop)));
     ctx->CopyResource(read.Get(),o.Get());CHECK(SUCCEEDED(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&mapped)));
     ok=at(1,2)==0;ctx->Unmap(read.Get(),0);CHECK(ok);
+    std::vector<unsigned> beats{30,60,90,120,150};
+    auto clean=impactPose(0,90,0,90,180,360,beats,false,false);
+    CHECK(clean.zoom==1&&clean.flash==0&&clean.blur==0&&clean.contrast==1);
+    auto beat=impactPose(2,30,0,90,180,360,beats,false,false);
+    auto rest=impactPose(2,50,0,90,180,360,beats,false,false);
+    auto kill=impactPose(2,90,0,90,180,360,beats,false,false);
+    auto cut=impactPose(2,179,0,90,180,360,beats,false,false);
+    auto protectedCut=impactPose(2,179,0,90,180,360,beats,false,true);
+    CHECK(beat.zoom-rest.zoom>.06f&&kill.zoom>1.3f&&kill.chroma>0&&kill.flash>0);
+    CHECK(cut.blur>.15f&&cut.zoom>protectedCut.zoom+.2f&&protectedCut.blur==0);
+    CHECK(impactPose(4,90,0,90,180,360,beats,false,false).zoom>kill.zoom);
+    // Test actual opaque shader output, including the mask-disabled Clean path.
+    Parameters opaque{};opaque.maskNoise=-1;
+    CHECK(SUCCEEDED(compositor.render(ctx.Get(),av.Get(),av.Get(),ov.Get(),4,4,opaque)));
+    ctx->CopyResource(read.Get(),o.Get());CHECK(SUCCEEDED(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&mapped)));
+    ok=true;for(int y=0;y<4;++y)for(int x=0;x<4;++x)ok=ok&&at(x,y)==src[y*4+x];
+    ctx->Unmap(read.Get(),0);CHECK(ok);
+    Parameters effect=opaque;effect.zoom=kill.zoom;effect.shiftX=kill.shiftX;effect.shiftY=kill.shiftY;
+    effect.rotation=kill.rotation;effect.flash=kill.flash;effect.blur=kill.blur;effect.chroma=kill.chroma;
+    effect.contrast=kill.contrast;effect.saturation=kill.saturation;effect.vignette=kill.vignette;effect.tint=kill.tint;
+    CHECK(SUCCEEDED(compositor.render(ctx.Get(),av.Get(),av.Get(),ov.Get(),4,4,effect)));
+    ctx->CopyResource(read.Get(),o.Get());CHECK(SUCCEEDED(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&mapped)));
+    unsigned changed=0;ok=true;for(int y=0;y<4;++y)for(int x=0;x<4;++x){
+        changed+=at(x,y)!=src[y*4+x];ok=ok&&(at(x,y)>>24)==255;
+    }
+    ctx->Unmap(read.Get(),0);CHECK(ok&&changed>=4);
+    std::printf("Aggressive effect changed %u/16 pixels; beat, kill and cut envelopes validated\n",changed);
     std::puts("Esalt Edit Core WARP compositor smoke passed");return 0;
 }

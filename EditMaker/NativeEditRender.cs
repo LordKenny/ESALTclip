@@ -101,6 +101,9 @@ internal static class NativeEditRender
             var psi=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
             string N(double d)=>d.ToString("R",CultureInfo.InvariantCulture);
             foreach(string x in new[]{pending,pcm,shots[^1].End.ToString(CultureInfo.InvariantCulture),Math.Max(0,Array.IndexOf(new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"},project.Preset)).ToString(CultureInfo.InvariantCulture)})psi.ArgumentList.Add(x);
+            psi.ArgumentList.Add("--beats");
+            psi.ArgumentList.Add(N(project.BeatFrames.Length));
+            foreach(int frame in project.BeatFrames)psi.ArgumentList.Add(N(frame));
             if(project.Drop is { } d)
                 foreach(string x in new[]{"--drop",N(d.Target.Shot),N(d.Target.Frames),d.FullPng,d.HiddenPng})psi.ArgumentList.Add(x);
             for(int i=0;i<shots.Length;i++)
@@ -117,7 +120,7 @@ internal static class NativeEditRender
                 while(await process.StandardOutput.ReadLineAsync(limit.Token) is { } line)
                 {
                     if(line=="SAVED")saved=true;
-                    else if(line.StartsWith("PROGRESS ",StringComparison.Ordinal))status("Rendu GPU · "+line[9..].Replace(' ','/')+" images");
+                    else if(line.StartsWith("PROGRESS ",StringComparison.Ordinal))status($"Rendu GPU · {project.Preset} · "+line[9..].Replace(' ','/')+" images");
                 }
                 await process.WaitForExitAsync(limit.Token);
                 if(process.ExitCode!=0||!saved||!File.Exists(pending)||new FileInfo(pending).Length==0)

@@ -4,7 +4,7 @@
 using Microsoft::WRL::ComPtr;
 namespace esalt::edit {
 static const char shader[]=R"hlsl(
-cbuffer Params : register(b0) { float2 shift; float rotation; float zoom; float opacity; float flash; float noise; float edge; float worldOpacity; float3 padding; };
+cbuffer Params : register(b0) { float2 shift; float rotation; float zoom; float opacity; float flash; float noise; float edge; float worldOpacity; float blur; float chroma; float contrast; float saturation; float vignette; float tint; float padding; };
 Texture2D source : register(t0); Texture2D background : register(t1); SamplerState samp : register(s0);
 struct V { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; };
 V vs(uint id:SV_VertexID) {
@@ -14,6 +14,26 @@ float4 ps(V v):SV_Target {
     float3 world=background.Sample(samp,v.uv).rgb*saturate(worldOpacity);
     float2 uv=(v.uv-.5-shift)/max(zoom,.01);
     float s=sin(rotation),c=cos(rotation); uv=float2(c*uv.x+s*uv.y,-s*uv.x+c*uv.y)+.5;
+    if(noise<0){
+        // All effects are composed on the current video frame; no CPU filter or extra decode.
+        float2 radial=uv-.5;
+        float3 rgb=source.Sample(samp,uv).rgb;
+        if(blur>0){
+            float2 delta=radial*blur;
+            rgb=(rgb*3+source.Sample(samp,uv-delta*.5).rgb*2+source.Sample(samp,uv-delta).rgb+
+                 source.Sample(samp,uv+delta*.5).rgb*2+source.Sample(samp,uv+delta).rgb)/9;
+        }
+        if(chroma>0){
+            float2 split=radial*chroma*3;
+            rgb.r=lerp(rgb.r,source.Sample(samp,uv+split).r,.8);
+            rgb.b=lerp(rgb.b,source.Sample(samp,uv-split).b,.8);
+        }
+        float lum=dot(rgb,float3(.2126,.7152,.0722));
+        rgb=lerp(lum.xxx,rgb,saturation);
+        rgb=(rgb-.5)*contrast+.5+float3(tint,0,-tint)+flash;
+        rgb*=1-vignette*smoothstep(.15,.72,length(v.uv-.5));
+        return float4(saturate(rgb),1);
+    }
     if(any(uv<0)||any(uv>1))return float4(world,saturate(worldOpacity));
     float3 fg=source.Sample(samp,uv).rgb,bg=background.Sample(samp,uv).rgb;
     float3 d=abs(fg-bg);float a=(noise<0?1:smoothstep(noise,noise+max(edge,.0001),max(d.r,max(d.g,d.b))))*saturate(opacity);
@@ -43,7 +63,9 @@ HRESULT Compositor::initialize(ID3D11Device* d) {
 HRESULT Compositor::render(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* src,ID3D11ShaderResourceView* bg,ID3D11RenderTargetView* dst,unsigned w,unsigned h,const Parameters& p) {
     if(!ctx||!src||!bg||!dst||!w||!h||!vs_||!ps_||!constants_||!sampler_||!blend_||!depth_||!raster_||
        !std::isfinite(p.shiftX)||!std::isfinite(p.shiftY)||!std::isfinite(p.rotation)||!std::isfinite(p.zoom)||p.zoom<=0||
-       !std::isfinite(p.opacity)||!std::isfinite(p.flash)||!std::isfinite(p.maskNoise)||!std::isfinite(p.maskEdge)||!std::isfinite(p.worldOpacity))return E_INVALIDARG;
+       !std::isfinite(p.opacity)||!std::isfinite(p.flash)||!std::isfinite(p.maskNoise)||!std::isfinite(p.maskEdge)||!std::isfinite(p.worldOpacity)||
+       !std::isfinite(p.blur)||!std::isfinite(p.chroma)||!std::isfinite(p.contrast)||!std::isfinite(p.saturation)||
+       !std::isfinite(p.vignette)||!std::isfinite(p.tint))return E_INVALIDARG;
     ComPtr<ID3D11Resource> a,b,o;src->GetResource(&a);bg->GetResource(&b);dst->GetResource(&o);
     if(a.Get()==o.Get()||b.Get()==o.Get())return E_INVALIDARG;
     ctx->UpdateSubresource(constants_.Get(),0,nullptr,&p,0,0);
@@ -60,5 +82,5 @@ HRESULT Compositor::render(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* sr
     ID3D11ShaderResourceView* empty[]={nullptr,nullptr};ctx->PSSetShaderResources(0,2,empty);ctx->OMSetRenderTargets(0,nullptr,nullptr);
     return S_OK;
 }
-static_assert(sizeof(Parameters)==48,"HLSL constant-buffer layout");
+static_assert(sizeof(Parameters)==64,"HLSL constant-buffer layout");
 }

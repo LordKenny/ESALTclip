@@ -118,12 +118,29 @@ unsigned integer(const wchar_t* s,unsigned max){wchar_t* end{};auto v=std::wcsto
 double number(const wchar_t* s){wchar_t* end{};auto v=std::wcstod(s,&end);if(!*s||*end||!std::isfinite(v)||v<0||v>180)throw Failure{E_INVALIDARG,"source time"};return v;}
 int run(int argc,wchar_t** argv){
     if(argc<12)throw Failure{E_INVALIDARG,"render arguments"};
-    int firstArg=5;bool hasDrop=std::wcscmp(argv[5],L"--drop")==0;
-    unsigned dropShot=0,dropFrames=0;
-    if(hasDrop){if(argc<17)throw Failure{E_INVALIDARG,"drop arguments"};dropShot=integer(argv[6],11);dropFrames=integer(argv[7],45);firstArg=10;}
-    if((argc-firstArg)%7!=0)throw Failure{E_INVALIDARG,"render arguments"};
     unsigned frames=integer(argv[3],1800),preset=integer(argv[4],5);
     if(frames<900)throw Failure{E_INVALIDARG,"duration"};
+    int firstArg=5;
+    std::vector<unsigned> beats;
+    if(std::wcscmp(argv[firstArg],L"--beats")==0){
+        unsigned count=integer(argv[firstArg+1],180);
+        firstArg+=2;
+        if(argc-firstArg<int(count)+7)throw Failure{E_INVALIDARG,"beat arguments"};
+        for(unsigned j=0;j<count;++j){
+            unsigned frame=integer(argv[firstArg++],frames-1);
+            if(!beats.empty()&&frame<=beats.back())throw Failure{E_INVALIDARG,"beat order"};
+            beats.push_back(frame);
+        }
+    }
+    bool hasDrop=std::wcscmp(argv[firstArg],L"--drop")==0;
+    unsigned dropShot=0,dropFrames=0;const wchar_t *dropFull=nullptr,*dropHidden=nullptr;
+    if(hasDrop){
+        if(argc-firstArg<12)throw Failure{E_INVALIDARG,"drop arguments"};
+        dropShot=integer(argv[firstArg+1],11);dropFrames=integer(argv[firstArg+2],45);
+        dropFull=argv[firstArg+3];dropHidden=argv[firstArg+4];firstArg+=5;
+    }
+    if((argc-firstArg)%7!=0)throw Failure{E_INVALIDARG,"render arguments"};
+    std::fprintf(stderr,"Edit effects v2: preset=%u beats=%zu\n",preset,beats.size());
     std::vector<Shot> shots;unsigned expected=0;
     for(int i=firstArg;i<argc;i+=7){
         Shot s{argv[i],integer(argv[i+1],frames),integer(argv[i+2],frames),integer(argv[i+3],frames),number(argv[i+4]),number(argv[i+5]),number(argv[i+6])};
@@ -142,7 +159,7 @@ int run(int argc,wchar_t** argv){
     if(hasDrop){
         if(dropShot>=shots.size()-1||dropFrames<15||dropFrames+6>shots[dropShot].end-shots[dropShot].impact)
             throw Failure{E_INVALIDARG,"drop timing outside outgoing shot"};
-        drop=std::make_unique<Drop>(gpu,dropShot,dropFrames,argv[8],argv[9]);
+        drop=std::make_unique<Drop>(gpu,dropShot,dropFrames,dropFull,dropHidden);
     }
     Nvenc encoder;check(encoder.start(gpu.d.Get(),gpu.output.Get(),width,height,fps,20),"NVENC init");
     void* raw{};check(esalt_replay_create_adaptive(fps,frames/fps+3,64*MiB,512*MiB,&raw),"render ring");
@@ -172,15 +189,11 @@ int run(int argc,wchar_t** argv){
             }
             reader.frame(gpu,source(s,i));
             esalt::edit::Parameters p{};p.maskNoise=-1;
-            double distance=double(int(i)-int(s.impact))/fps;
-            float hit=float(std::exp(-std::abs(distance)*16));
-            if(preset!=0){
-                const float intensity=preset==2||preset==4?1.f:.35f;
-                p.zoom=1.015f+hit*.06f*intensity;
-                p.flash=hit*.12f*intensity;
-                p.shiftX=float(std::sin(distance*70))*hit*.004f*intensity;
-                p.rotation=float(std::sin(distance*45))*hit*.007f*intensity;
-            }
+            auto pose=esalt::edit::impactPose(preset,i,s.first,s.impact,s.end,frames,beats,
+                drop&&index==drop->shot+1,drop&&index==drop->shot);
+            p.zoom=pose.zoom;p.shiftX=pose.shiftX;p.shiftY=pose.shiftY;p.rotation=pose.rotation;
+            p.flash=pose.flash;p.blur=pose.blur;p.chroma=pose.chroma;p.contrast=pose.contrast;
+            p.saturation=pose.saturation;p.vignette=pose.vignette;p.tint=pose.tint;
             check(gpu.compositor.render(gpu.ctx.Get(),reader.view.Get(),reader.view.Get(),gpu.target.Get(),width,height,p),"GPU effect");
             check(encoder.encode(i,packet,raw),"NVENC frame");
             if(i%30==0)std::cout<<"PROGRESS "<<i<<" "<<frames<<std::endl;

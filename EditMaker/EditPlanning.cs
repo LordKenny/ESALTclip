@@ -10,6 +10,7 @@ internal sealed record EditClip(string PlayerId,int Round,int StartTick,int EndT
 internal sealed record EditProject(int Schema,string Demo,string Music,double MusicStart,double Duration,string Preset,EditSegment[] CapturePlan,EditClip[] Timeline)
 {
     public ViewmodelDropSpec? Drop {get;init;}
+    public int[] BeatFrames {get;init;}=[];
 }
 internal sealed record ViewmodelDropTarget(int Shot,int Frames,int Tick,string PlayerId,int Round);
 internal sealed record ViewmodelDropSpec(ViewmodelDropTarget Target,string FullPng,string HiddenPng);
@@ -72,6 +73,20 @@ internal static class EditPlanning
             lastEnd=end;
         }
         if(result.Count<3)throw new InvalidOperationException("Pas assez de marqueurs espacés pour un montage.");
+        return result.ToArray();
+    }
+
+    // Keep beat events on the same 60 fps clock as video and music. Prefer the
+    // detected beat grid, falling back to spaced onsets when no BPM is known.
+    internal static int[] BeatFrames(MusicAnalysis music,double offset,double duration)
+    {
+        int frameCount=checked((int)Math.Round(duration*60));
+        IEnumerable<double> times=music.Beats.Length>0?music.Beats:music.Onsets.Select(x=>x.Seconds);
+        var frames=times.Where(t=>double.IsFinite(t)&&t>=offset&&t<offset+duration)
+            .Select(t=>(int)Math.Round((t-offset)*60)).Where(f=>f>=0&&f<frameCount).Distinct().Order();
+        var result=new List<int>();
+        foreach(int frame in frames)
+            if(result.Count==0||frame-result[^1]>=14)result.Add(frame);
         return result.ToArray();
     }
 }

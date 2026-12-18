@@ -30,7 +30,7 @@ internal sealed class EditMakerWindow : Window
     {public override string ToString()=>$"R{Value.Action.Round} · {Value.Action.Player} · {string.Join(" / ",Value.Tags)} · score {Value.Score:0}";}
     internal EditMakerWindow(string demo,DemoResult result)
     {
-        _demo=demo;Title="ESALT Clip — Edit Maker Preview 5";Width=900;Height=690;MinWidth=650;MinHeight=450;
+        _demo=demo;Title="ESALT Clip — Edit Maker Preview 6";Width=900;Height=690;MinWidth=650;MinHeight=450;
         Background=new SolidColorBrush(Color.FromRgb(20,23,33));Foreground=Brushes.White;
         var names=result.Players.ToDictionary(p=>p.Id,p=>p.Name);
         _actions=(result.AllActions??result.Actions).Where(a=>a.KillTicks.Length>0&&double.IsFinite(a.TickRate)&&a.TickRate>=16&&a.TickRate<=256)
@@ -53,7 +53,18 @@ internal sealed class EditMakerWindow : Window
         var captureAll=new Button{Content="Préparer tous les highlights affichés (expérimental)"};
         captureAll.Click+=(_,_)=>QueueCaptures(_list.Items.Cast<Item>().Select(x=>x.Value).ToArray());panel.Children.Add(captureAll);
         panel.Children.Add(_musicButton);_musicButton.Click+=Music_Click;
-        panel.Children.Add(new TextBlock{Text="Preset (effets de base expérimentaux)"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=0;panel.Children.Add(_preset);
+        panel.Children.Add(new TextBlock{Text="Style de montage"});_preset.ItemsSource=new[]{"Clean","Smooth","Aggressive","Cinematic","Phonk","Emotional"};_preset.SelectedIndex=2;panel.Children.Add(_preset);
+        var effectDescription=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,6)};
+        void DescribePreset()=>effectDescription.Text=_preset.SelectedIndex switch
+        {
+            0=>"Vidéo et musique, sans effets visuels.",
+            1=>"Zooms sur le rythme, impacts doux et transitions fluides.",
+            2=>"Zooms puissants sur les kills, shake, flou radial, aberration chromatique et transitions zoom.",
+            3=>"Contraste cinéma, couleurs froides, vignette et transitions lentes.",
+            4=>"Beats marqués, zooms prononcés, shake et séparation RVB.",
+            _=>"Couleurs douces, mouvements et impacts légers."
+        };
+        _preset.SelectionChanged+=(_,_)=>DescribePreset();DescribePreset();panel.Children.Add(effectDescription);
         panel.Children.Add(new TextBlock{Text="Durée cible (secondes)"});_duration.ItemsSource=new[]{15,20,25,30};_duration.SelectedIndex=1;panel.Children.Add(_duration);
         panel.Children.Add(new TextBlock{Text="Début musique (secondes)"});panel.Children.Add(_offset);
         panel.Children.Add(new TextBlock{Text="Viewmodel Drop — numéro du plan sortant (1 = premier raccord)"});panel.Children.Add(_dropShot);
@@ -116,7 +127,8 @@ internal sealed class EditMakerWindow : Window
         int duration=(int)_duration.SelectedItem;
         if(offset+duration>_musicDuration)throw new InvalidOperationException("Passage musical hors durée analysée.");
         string preset=(string)_preset.SelectedItem;
-        var project=new EditProject(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset));
+        var project=new EditProject(1,_demo,_music,offset,duration,preset,EditPlanning.CapturePlan(actions),EditPlanning.Timeline(actions,_analysis,offset,duration,preset))
+            {BeatFrames=EditPlanning.BeatFrames(_analysis,offset,duration)};
         if(includeDrop&&_drop is { } drop)
         {
             if(drop.Target!=CurrentDropTarget(project))throw new InvalidOperationException("La timeline a changé : réimporte les références ou désactive le Drop.");

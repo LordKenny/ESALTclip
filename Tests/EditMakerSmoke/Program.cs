@@ -9,6 +9,10 @@ var markers=new MusicAnalysis(120,[],Enumerable.Range(0,40).Select(i=>i*.5).ToAr
 var timeline=EditPlanning.Timeline([a,b],markers,0,15,"Clean");
 Check(timeline.Length==3&&timeline.All(x=>markers.Beats.Contains(x.Impact)&&x.Start>=0&&x.Start+x.Duration<=15),"timeline");
 Check(timeline.Zip(timeline.Skip(1)).All(x=>x.First.Start+x.First.Duration<=x.Second.Start+1e-8),"nonoverlap");
+var beatFrames=EditPlanning.BeatFrames(markers,2,15);
+Check(beatFrames.Length==30&&beatFrames[0]==0&&beatFrames[^1]==870&&beatFrames[1]==30,"beat frames relative to music offset");
+var onsetFrames=EditPlanning.BeatFrames(new(null,[new(2,1,1),new(2.05,1,1),new(2.5,1,1),new(17,1,1)],[]),2,15);
+Check(onsetFrames.SequenceEqual(new[]{0,30}),"onset fallback and spacing");
 var silence=MusicAnalyzer.Analyze(Enumerable.Repeat(0f,16000),16000);
 Check(silence.Bpm is null&&silence.Onsets.Length==0,"silence");
 var clicks=MusicAnalyzer.Analyze(Enumerable.Range(0,16000*12).Select(i=>i%8000<160?(float)Math.Sin(i*0.9):0f),16000);

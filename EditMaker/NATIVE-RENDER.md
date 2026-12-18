@@ -1,4 +1,6 @@
 # Experimental musical rendering
+Preview 6: Aggressive is the default style. Clean keeps the image unchanged. Other styles use distinct GPU color adjustments, beat-driven zoom pulses, kill-driven zoom/shake/brief brightness accents, radial blur and RGB separation, plus short zoom-blur transitions at shot boundaries. Beat events use the analyzed music offset and 60 fps clock. Viewmodel Drop remains optional and takes priority over ordinary cut effects. Existing capture cache keys and source timing are unchanged. The native WARP test validates effect envelopes and changed shader pixels without a physical GPU.
+
 Preview 4: existing capture cache keys are unchanged. Reopen the same demo, choose the same actions and music, and export to a new MP4 without recording again. Media Foundation type notifications refresh the RGB32 layout before consuming the associated sample. Actual visible resolution changes and incompatible output formats stop the export. See the Edit decode lines in Diagnostics/capture.log for the frame layout.
 
 After capturing the selected actions with F8, close CS2 and open Edit Maker again. Select the same actions, import WAV/MP3, select preset and 15–30 seconds, then Export MP4 native. All source captures must exist under one profile (720p, 1080p or 1440p, 16:9). Missing or corrupt sources cause an explicit error. No FFmpeg is launched.

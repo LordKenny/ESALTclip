@@ -3,7 +3,12 @@
 #include <wrl/client.h>
 namespace esalt::edit {
 // UV-space translation, rotation in radians, alpha and impact flash.
-struct Parameters { float shiftX=0,shiftY=0,rotation=0,zoom=1; float opacity=1,flash=0,maskNoise=.025f,maskEdge=.12f; float worldOpacity=0,pad0=0,pad1=0,pad2=0; };
+struct Parameters {
+    float shiftX=0,shiftY=0,rotation=0,zoom=1;
+    float opacity=1,flash=0,maskNoise=.025f,maskEdge=.12f;
+    float worldOpacity=0,blur=0,chroma=0,contrast=1;
+    float saturation=1,vignette=0,tint=0,pad=0;
+};
 class Compositor {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
